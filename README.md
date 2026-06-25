@@ -3,7 +3,7 @@
 ## Live Demo
 
 The application is deployed and available at:
-[omnibus-frontend.vercel.app](https://omnibus-client.vercel.app/)
+[https://omnibus-client.vercel.app](https://omnibus-client.vercel.app/)
 
 A demo user is available for testing:
 - **Email:** `john.sullivan@kaj.omnibus.example.com`
