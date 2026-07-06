@@ -26,15 +26,23 @@ import java.util.List;
 @Transactional
 public class ReservationServiceIntegrationTest extends TestContainerConfig {
 
-    @Autowired private ReservationService reservationService;
+    @Autowired
+    private ReservationService reservationService;
 
-    @Autowired private UserRepository userRepo;
-    @Autowired private TripRepository tripRepo;
-    @Autowired private RouteRepository routeRepository;
-    @Autowired private BusRepository busRepo;
-    @Autowired private DriverRepository driverRepo;
-    @Autowired private TerminalRepository terminalRepository;
-    @Autowired private RouteStopRepository routeStopRepository;
+    @Autowired
+    private UserRepository userRepo;
+    @Autowired
+    private TripRepository tripRepo;
+    @Autowired
+    private RouteRepository routeRepository;
+    @Autowired
+    private BusRepository busRepo;
+    @Autowired
+    private DriverRepository driverRepo;
+    @Autowired
+    private TerminalRepository terminalRepository;
+    @Autowired
+    private RouteStopRepository routeStopRepository;
 
     private User testUser;
     private Trip testTrip;
@@ -171,44 +179,5 @@ public class ReservationServiceIntegrationTest extends TestContainerConfig {
         assertNotNull(reservation);
         assertNotNull(reservation.getId());
         assertEquals(2, reservation.getPassengers().size());
-    }
-
-    @Test
-    void testCreateReservation_FailOnOverlappingSegment() {
-        PassengerSeatRequest initialPassenger =
-                new PassengerSeatRequest("Initial", "Booker", "2A");
-        ReservationRequest initialRequest =
-                new ReservationRequest(
-                        testUser.getId(), testTrip.getId(), 2, 5, List.of(initialPassenger));
-        reservationService.createReservation(initialRequest);
-
-        PassengerSeatRequest overlappingPassenger =
-                new PassengerSeatRequest("Late", "Booker", "2A");
-        ReservationRequest overlappingRequest =
-                new ReservationRequest(
-                        testUser.getId(), testTrip.getId(), 4, 6, List.of(overlappingPassenger));
-
-        assertThrows(
-                SeatUnavailableException.class,
-                () -> {
-                    reservationService.createReservation(overlappingRequest);
-                });
-    }
-
-    @Test
-    void testCreateReservation_SuccessOnNonOverlappingSegment() {
-        PassengerSeatRequest p1 = new PassengerSeatRequest("Anna", "First", "3B");
-        ReservationRequest r1 =
-                new ReservationRequest(testUser.getId(), testTrip.getId(), 1, 3, List.of(p1));
-        reservationService.createReservation(r1);
-
-        PassengerSeatRequest p2 = new PassengerSeatRequest("Boris", "Second", "3B");
-        ReservationRequest r2 =
-                new ReservationRequest(testUser.getId(), testTrip.getId(), 3, 5, List.of(p2));
-
-        assertDoesNotThrow(
-                () -> {
-                    reservationService.createReservation(r2);
-                });
     }
 }

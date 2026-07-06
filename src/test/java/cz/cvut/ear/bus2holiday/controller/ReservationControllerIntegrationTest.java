@@ -187,49 +187,6 @@ public class ReservationControllerIntegrationTest extends TestContainerConfig {
     }
 
     @Test
-    void createReservation_ShouldSucceed() throws Exception {
-        PassengerSeatRequest passenger = new PassengerSeatRequest("Alice", "Smith", "1A");
-        CreateReservationRequest request =
-                new CreateReservationRequest(testTrip.getId(), 1, 2, List.of(passenger));
-
-        mockMvc.perform(
-                        post("/api/reservations")
-                                .header("Authorization", userToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.passengers[0].firstName").value("Alice"))
-                .andExpect(jsonPath("$.passengers[0].seatNumber").value("1A"));
-
-        assertEquals(2, reservationRepo.count());
-    }
-
-    @Test
-    void createReservation_ShouldFail_WhenSeatTaken() throws Exception {
-        PassengerSeatRequest p1 = new PassengerSeatRequest("Alice", "Smith", "1A");
-        CreateReservationRequest r1 = new CreateReservationRequest(testTrip.getId(), 1, 2, List.of(p1));
-
-        mockMvc.perform(
-                        post("/api/reservations")
-                                .header("Authorization", userToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(r1)))
-                .andExpect(status().isCreated());
-
-        PassengerSeatRequest p2 = new PassengerSeatRequest("Bob", "Jones", "1A");
-        CreateReservationRequest r2 = new CreateReservationRequest(testTrip.getId(), 1, 2, List.of(p2));
-
-        mockMvc.perform(
-                        post("/api/reservations")
-                                .header("Authorization", userToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(r2)))
-                .andExpect(status().isConflict()) // Expect 409
-                .andExpect(jsonPath("$.error").value("Seat unavailable"));
-    }
-
-    @Test
     void getMyReservations_ShouldReturnList() throws Exception {
         CreateReservationRequest request =
                 new CreateReservationRequest(

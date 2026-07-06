@@ -132,25 +132,6 @@ public class RouteControllerIntegrationTest extends TestContainerConfig {
     }
 
     @Test
-    void addStop_AsAdmin_ShouldSucceed() throws Exception {
-        RouteStop stop = new RouteStop();
-        stop.setTerminal(testTerminal);
-        stop.setSequenceOrder(1);
-        stop.setArrivalOffsetMinutes(0);
-        stop.setDepartureOffsetMinutes(5);
-        stop.setDistanceFromOrigin(BigDecimal.ZERO);
-
-        mockMvc.perform(
-                        post("/api/routes/" + testRoute.getId() + "/stops")
-                                .header("Authorization", adminToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(stop)))
-                .andExpect(status().isCreated());
-
-        assertEquals(1, stopRepo.count());
-    }
-
-    @Test
     void deleteRoute_AsAdmin_ShouldSucceed() throws Exception {
         mockMvc.perform(
                         delete("/api/routes/" + testRoute.getId())

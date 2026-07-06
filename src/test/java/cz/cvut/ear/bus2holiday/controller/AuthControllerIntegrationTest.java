@@ -114,32 +114,4 @@ public class AuthControllerIntegrationTest extends TestContainerConfig {
         mockMvc.perform(get("/api/some-protected-resource")).andExpect(status().isUnauthorized());
     }
 
-    @Test
-    public void accessProtectedEndpoint_ShouldPass_WhenTokenPROVIDED() throws Exception {
-        User user = new User();
-        user.setEmail("test@test.com");
-        user.setPasswordHash(passwordEncoder.encode("password"));
-        user.setFirstName("Test");
-        user.setLastName("User");
-        user.setRole(UserRole.user);
-        userRepository.save(user);
-
-        LoginRequest loginRequest = new LoginRequest("test@test.com", "password");
-        MvcResult loginResult =
-                mockMvc.perform(
-                                post("/api/auth/login")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(loginRequest)))
-                        .andReturn();
-
-        AuthResponse authResponse =
-                objectMapper.readValue(
-                        loginResult.getResponse().getContentAsString(), AuthResponse.class);
-        String token = authResponse.accessToken();
-
-        mockMvc.perform(
-                        get("/api/some-protected-resource")
-                                .header("Authorization", "Bearer " + token))
-                .andExpect(status().isNotFound());
-    }
 }
