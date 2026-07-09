@@ -1,5 +1,6 @@
 package cz.cvut.ear.bus2holiday.model;
 
+import cz.cvut.ear.bus2holiday.model.enums.CancelReason;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 
 import jakarta.persistence.*;
@@ -37,6 +38,10 @@ public class Reservation extends BaseEntity {
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private ReservationStatus status = ReservationStatus.PENDING;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_reason", nullable = true)
+    private CancelReason cancelReason;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "origin_route_stop_id", nullable = false)
     private RouteStop originRouteStop;
@@ -56,8 +61,7 @@ public class Reservation extends BaseEntity {
     @OneToMany(mappedBy = "reservation", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<ReservationPassenger> passengers = new HashSet<>();
 
-    @OneToMany(mappedBy = "reservation")
-    private Set<Payment> payments = new HashSet<>();
+
 
     public User getUser() {
         return user;
@@ -139,11 +143,11 @@ public class Reservation extends BaseEntity {
         this.passengers = passengers;
     }
 
-    public Set<Payment> getPayments() {
-        return payments;
+    public CancelReason getCancelReason() {
+        return cancelReason;
     }
 
-    public void setPayments(Set<Payment> payments) {
-        this.payments = payments;
+    public void setCancelReason(CancelReason cancelReason) {
+        this.cancelReason = cancelReason;
     }
 }

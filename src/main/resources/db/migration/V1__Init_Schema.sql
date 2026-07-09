@@ -1,7 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE TYPE user_role AS ENUM ('user', 'driver', 'admin');
 CREATE TYPE trip_status AS ENUM ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED');
-CREATE TYPE reservation_status AS ENUM ('PENDING', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'EXPIRED');
+CREATE TYPE reservation_status AS ENUM ('PENDING', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'EXPIRED', 'TIMED_OUT');
 CREATE TYPE payment_status AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'REFUNDED', 'CANCELLED');
 CREATE TYPE bus_status AS ENUM ('ACTIVE', 'MAINTENANCE', 'RETIRED');
 
@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS reservation (
                                            "booking_reference" VARCHAR(20) NOT NULL UNIQUE,
                                            "total_amount" NUMERIC(10,2) NOT NULL CHECK ("total_amount" >= 0),
                                            "status" reservation_status NOT NULL DEFAULT 'PENDING',
+                                           "cancel_reason" VARCHAR(50) NULL,
                                            "booking_date" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                                            "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                                            "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -129,13 +130,15 @@ CREATE TABLE IF NOT EXISTS payment (
                                        "id" BIGSERIAL PRIMARY KEY,
                                        "amount" NUMERIC(10,2) NOT NULL CHECK ("amount" >= 0),
                                        "currency" VARCHAR(3) NOT NULL DEFAULT 'CZK',
-                                       "transaction_id" VARCHAR(255) NOT NULL UNIQUE,
+                                       "transaction_id" VARCHAR(255) UNIQUE,
+                                       "payment_method_id" VARCHAR(100),
+                                       "error_message" VARCHAR(1000),
                                        "status" payment_status NOT NULL DEFAULT 'PENDING',
                                        "paid_at" TIMESTAMPTZ,
                                        "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                                        "reservation_id" BIGINT NOT NULL REFERENCES reservation("id") ON DELETE CASCADE ON UPDATE CASCADE,
                                        "user_id" BIGINT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-                                       "gateway_response" JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof("gateway_response") = 'object')
+                                       "payment_token" UUID NOT NULL UNIQUE
 );
 
 
