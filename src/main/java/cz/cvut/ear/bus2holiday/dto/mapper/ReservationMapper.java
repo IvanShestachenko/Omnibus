@@ -79,6 +79,7 @@ public class ReservationMapper {
                 reservation.getId(),
                 reservation.getBookingReference(),
                 reservation.getStatus().name(),
+                reservation.getCancelReason() != null ? reservation.getCancelReason().name() : null,
                 reservation.getTotalAmount(),
                 reservation.getCreatedAt() != null ? reservation.getCreatedAt().toLocalDate() : java.time.LocalDate.now(),
                 tripSummary,

@@ -9,6 +9,7 @@ public record ReservationResponse(
         Long id,
         String bookingReference,
         String status,
+        String cancelReason,
         BigDecimal totalAmount,
         LocalDate createdAt,
         TripSummary trip,
