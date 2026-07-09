@@ -47,14 +47,13 @@ public class PaymentService {
         String transactionId = UUID.randomUUID().toString();
 
         Payment payment = new Payment();
-        payment.setReservation(reservation);
-        payment.setUser(reservation.getUser());
+        payment.setReservationId(reservation.getId());
+        payment.setUserId(reservation.getUser().getId());
         payment.setAmount(reservation.getTotalAmount());
         payment.setCurrency("CZK");
         payment.setStatus(PaymentStatus.COMPLETED);
         payment.setTransactionId(transactionId);
         payment.setPaidAt(OffsetDateTime.now(ZoneOffset.UTC));
-        payment.setGatewayResponse("{\"status\": \"success\", \"mock\": true}");
 
         paymentRepo.save(payment);
 
