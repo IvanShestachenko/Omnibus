@@ -2,6 +2,7 @@ stages:
   - test
   - build
   - docker
+  - deploy
 
 variables:
   MAVEN_CLI_OPTS: "-B -e -U"
@@ -60,3 +61,27 @@ docker-build:
   only:
     - main
     - develop
+
+deploy-k3s:
+  stage: deploy
+  image: alpine/k8s:1.30.0
+  before_script:
+    - apk add --no-cache gettext
+  script:
+    - mkdir -p ~/.kube
+    - echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+    - export CI_REGISTRY_IMAGE
+    - export DB_USER
+    - export DB_PASSWORD
+    - export JWT_SECRET
+    - envsubst < k8s/db-secret.template.yaml | kubectl apply -f -
+    - envsubst < k8s/jwt-secret.template.yaml | kubectl apply -f -
+    - kubectl apply -f k8s/namespace.yaml
+    - kubectl apply -f k8s/backend-config.yaml
+    - kubectl apply -f k8s/postgres-statefulset.yaml
+    - envsubst < k8s/backend-deployment.yaml | kubectl apply -f -
+    - kubectl apply -f k8s/ingress.yaml
+    - kubectl set image deployment/backend backend=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA -n omnibus
+    - kubectl rollout status deployment/backend -n omnibus --timeout=180s
+  only:
+    - main

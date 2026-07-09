@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: omnibus-config
+  namespace: omnibus
+data:
+  PORT: "8080"
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bus2holiday
+  SPRING_JPA_HIBERNATE_DDL_AUTO: update
