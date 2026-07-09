@@ -50,10 +50,18 @@ public class ReservationController {
 
     @GetMapping
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<List<ReservationResponse>> getMyReservations() {
+    public ResponseEntity<List<ReservationResponse>> getReservations(
+            @RequestParam(required = false) Long userId) {
         Long currentUserId = securityUtils.getCurrentUserId();
-        List<Reservation> reservations = reservationService.findByUserId(currentUserId);
+        Long targetUserId = userId;
 
+        if (targetUserId == null) {
+            targetUserId = currentUserId;
+        } else if (!targetUserId.equals(currentUserId) && !securityUtils.hasRole("ROLE_ADMIN")) {
+            throw new ForbiddenException("Access denied");
+        }
+
+        List<Reservation> reservations = reservationService.findByUserId(targetUserId);
         return ResponseEntity.ok(reservations.stream().map(reservationMapper::toResponse).toList());
     }
 
