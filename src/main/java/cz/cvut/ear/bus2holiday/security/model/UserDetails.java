@@ -21,13 +21,16 @@ public class UserDetails implements org.springframework.security.core.userdetail
         addUserRole();
     }
 
+    /**
+     * Builds a principal from an already-known set of authorities (e.g. decoded from a JWT's
+     * {@code roles} claim), without deriving the role from {@code user.getRole()}. Used when
+     * {@code user} is a detached stub populated only from token claims.
+     */
     public UserDetails(User user, Collection<GrantedAuthority> authorities) {
         Objects.requireNonNull(user);
         Objects.requireNonNull(authorities);
         this.user = user;
-        this.authorities = new HashSet<>();
-        addUserRole();
-        this.authorities.addAll(authorities);
+        this.authorities = new HashSet<>(authorities);
     }
 
     private void addUserRole() {

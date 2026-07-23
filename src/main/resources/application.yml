@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: bus2holiday
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${PGHOST:${POSTGRES_HOST:${DB_HOST:localhost}}}:${PGPORT:${POSTGRES_PORT:${DB_PORT:5432}}}/${PGDATABASE:${POSTGRES_DB:${DB_NAME:bus2holiday}}}}
+    username: ${SPRING_DATASOURCE_USERNAME:${PGUSER:${POSTGRES_USER:${DB_USER:thera}}}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${PGPASSWORD:${POSTGRES_PASSWORD:${DB_PASSWORD:1702}}}}
+  flyway:
+    enabled: true
+    # DB was previously managed by Hibernate ddl-auto=update; baseline it at V1 so
+    # existing installations aren't asked to re-run the already-applied init schema.
+    baseline-on-migrate: true
+    baseline-version: 1
+  jpa:
+    hibernate:
+      # Schema is now owned by Flyway migrations; Hibernate only validates the mapping.
+      ddl-auto: validate
+    show-sql: false
+    # data.sql runs AFTER Flyway/Hibernate init (seeds data)
+    defer-datasource-initialization: true
+  sql:
+    init:
+      mode: never
+
+server:
+  port: ${PORT:8081}
+
+# Auth & Identity Module - asymmetric RS256 JWT signing.
+# private-key: kept strictly to this module, used only by JwtIssuer to sign tokens at login.
+# public-key: safe to duplicate into other core modules and the Payment service for in-memory
+#             signature verification without any DB/REST call back to Auth.
+jwt:
+  private-key: ${JWT_PRIVATE_KEY:classpath:keys/dev-private.pem}
+  public-key: ${JWT_PUBLIC_KEY:classpath:keys/dev-public.pem}
+  # 12h session lifetime (business requirement floor - see banned-user blacklist design)
+  expiration: ${JWT_EXPIRATION:43200000}
