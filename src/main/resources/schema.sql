@@ -34,7 +34,7 @@ END
 DO '
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = ''payment_status'') THEN
-        CREATE TYPE payment_status AS ENUM (''PENDING'', ''PROCESSING'', ''COMPLETED'', ''FAILED'', ''REFUNDED'', ''CANCELLED'');
+        CREATE TYPE payment_status AS ENUM (''PENDING'', ''COMPLETED'', ''FAILED'', ''REFUNDED'', ''CANCELLED'');
     END IF;
 END
 ';
