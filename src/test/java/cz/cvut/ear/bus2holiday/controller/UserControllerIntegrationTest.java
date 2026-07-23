@@ -13,6 +13,7 @@ import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.UpdateUserRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
 import cz.cvut.ear.bus2holiday.model.Admin;
+import cz.cvut.ear.bus2holiday.model.SuperAdmin;
 import cz.cvut.ear.bus2holiday.model.User;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -38,8 +39,10 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
 
     private String userToken;
     private String adminToken;
+    private String superAdminToken;
     private User testUser;
     private User adminUser;
+    private User otherAdminUser;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -60,8 +63,27 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
         adminUser.setAdmin(new Admin());
         adminUser = userRepo.save(adminUser);
 
+        otherAdminUser = new User();
+        otherAdminUser.setEmail("otheradmin@test.com");
+        otherAdminUser.setPasswordHash(passwordEncoder.encode("other123"));
+        otherAdminUser.setFirstName("Other");
+        otherAdminUser.setLastName("Admin");
+        otherAdminUser.setAdmin(new Admin());
+        otherAdminUser = userRepo.save(otherAdminUser);
+
+        User superAdminUser = new User();
+        superAdminUser.setEmail("superadmin@test.com");
+        superAdminUser.setPasswordHash(passwordEncoder.encode("super123"));
+        superAdminUser.setFirstName("Super");
+        superAdminUser.setLastName("Admin");
+        Admin superAdminRole = new Admin();
+        superAdminRole.setSuperAdmin(new SuperAdmin());
+        superAdminUser.setAdmin(superAdminRole);
+        userRepo.save(superAdminUser);
+
         userToken = loginAndGetToken("user@test.com", "password123");
         adminToken = loginAndGetToken("admin@test.com", "admin123");
+        superAdminToken = loginAndGetToken("superadmin@test.com", "super123");
     }
 
     private String loginAndGetToken(String email, String password) throws Exception {
@@ -92,7 +114,7 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
     void getAllUsers_AsAdmin_ShouldSucceed() throws Exception {
         mockMvc.perform(get("/api/users").header("Authorization", adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.length()").value(4));
     }
 
     @Test
@@ -148,7 +170,7 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
                                 .header("Authorization", adminToken))
                 .andExpect(status().isNoContent());
 
-        assertEquals(1, userRepo.count());
+        assertEquals(3, userRepo.count());
     }
 
     @Test
@@ -157,5 +179,50 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
                         delete("/api/users/" + adminUser.getId())
                                 .header("Authorization", userToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void banUser_AsAdmin_ShouldRejectTheirExistingToken() throws Exception {
+        mockMvc.perform(
+                        post("/api/users/" + testUser.getId() + "/ban")
+                                .header("Authorization", adminToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/users/me").header("Authorization", userToken))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void banAdminAccount_AsPlainAdmin_ShouldFail403() throws Exception {
+        mockMvc.perform(
+                        post("/api/users/" + otherAdminUser.getId() + "/ban")
+                                .header("Authorization", adminToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void banAdminAccount_AsSuperAdmin_ShouldSucceed() throws Exception {
+        mockMvc.perform(
+                        post("/api/users/" + otherAdminUser.getId() + "/ban")
+                                .header("Authorization", superAdminToken))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void unbanUser_ShouldRestoreAccessForExistingToken() throws Exception {
+        mockMvc.perform(
+                        post("/api/users/" + testUser.getId() + "/ban")
+                                .header("Authorization", adminToken))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/users/me").header("Authorization", userToken))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(
+                        post("/api/users/" + testUser.getId() + "/unban")
+                                .header("Authorization", adminToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/users/me").header("Authorization", userToken))
+                .andExpect(status().isOk());
     }
 }

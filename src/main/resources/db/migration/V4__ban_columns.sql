@@ -1,0 +1,4 @@
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "is_banned" BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "banned_at" TIMESTAMPTZ NULL;
+
+CREATE INDEX IF NOT EXISTS idx_user_banned_at ON "user" ("banned_at") WHERE "is_banned";

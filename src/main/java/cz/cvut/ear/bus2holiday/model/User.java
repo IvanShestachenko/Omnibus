@@ -48,6 +48,12 @@ public class User extends BaseEntity {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    @Column(name = "is_banned", nullable = false)
+    private boolean banned = false;
+
+    @Column(name = "banned_at")
+    private OffsetDateTime bannedAt;
+
     @JsonIgnore
     @OneToOne(mappedBy = "user", cascade = CascadeType.ALL)
     private Driver driver;
@@ -145,6 +151,24 @@ public class User extends BaseEntity {
 
     public void setUpdatedAt(OffsetDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public boolean isBanned() {
+        return banned;
+    }
+
+    public OffsetDateTime getBannedAt() {
+        return bannedAt;
+    }
+
+    public void ban() {
+        this.banned = true;
+        this.bannedAt = OffsetDateTime.now();
+    }
+
+    public void unban() {
+        this.banned = false;
+        this.bannedAt = null;
     }
 
     public Driver getDriver() {

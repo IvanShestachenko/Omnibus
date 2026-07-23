@@ -5,6 +5,7 @@ import cz.cvut.ear.bus2holiday.dto.request.UpdateUserRequest;
 import cz.cvut.ear.bus2holiday.dto.response.UserResponse;
 import cz.cvut.ear.bus2holiday.model.User;
 import cz.cvut.ear.bus2holiday.security.SecurityUtils;
+import cz.cvut.ear.bus2holiday.service.AdminService;
 import cz.cvut.ear.bus2holiday.service.UserService;
 
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,7 @@ public class UserController {
     private final UserService userService;
     private final UserMapper userMapper;
     private final SecurityUtils securityUtils;
+    private final AdminService adminService;
 
     @GetMapping
     @PreAuthorize("hasRole('ROLE_ADMIN')")
@@ -69,6 +71,20 @@ public class UserController {
     @PreAuthorize("hasRole('ROLE_ADMIN')")
     public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
         userService.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/ban")
+    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    public ResponseEntity<Void> banUser(@PathVariable Long id) {
+        adminService.banUser(id, securityUtils.hasRole("ROLE_SUPER_ADMIN"));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/unban")
+    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    public ResponseEntity<Void> unbanUser(@PathVariable Long id) {
+        adminService.unbanUser(id, securityUtils.hasRole("ROLE_SUPER_ADMIN"));
         return ResponseEntity.noContent().build();
     }
 }
