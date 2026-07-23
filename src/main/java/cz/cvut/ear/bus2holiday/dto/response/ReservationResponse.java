@@ -11,6 +11,7 @@ public record ReservationResponse(
         String status,
         String cancelReason,
         BigDecimal totalAmount,
+        String currency,
         LocalDate createdAt,
         TripSummary trip,
         String originTerminalName,
