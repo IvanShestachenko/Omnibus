@@ -45,87 +45,140 @@ When a ban or unban occurs, the event is distributed instantly across all runnin
 
 ---
 
-## 4. Administrative Role Hierarchy: Super-Admin
+## 4. Role Hierarchy & Access Control (RBAC)
 
-High-risk administrative operations—specifically banning standard administrators and performing CRUD operations on highly sensitive core entities (Terminals, Routes, RouteStops)—are strictly restricted to the **`SUPER_ADMIN`** role.
+To align with the domain model and prevent security/privilege leakage, roles are completely segregated. Employees (Drivers, Admins, SuperAdmins) do not inherit customer (Passenger) privileges, and customers cannot access corporate interfaces.
 
-* The `SUPER_ADMIN` role logically inherits from the `ADMIN` role, possessing all dispatcher privileges plus elevated system access.
-* While the `SuperAdmin` entity does not introduce any unique database attributes currently, it is modeled as a distinct extension entity linked by ID (following the same composition pattern as `Driver` and `Admin`). This structure ensures the system is prepared for future role-specific attributes (such as specialized access logs or region management permissions).
+### Role Categorization
+1. **Anonymous / Guest:** Unauthenticated visitors.
+   * *Privileges:* `Register`, `Log in`, `Search trips`.
+2. **Logged-in User:** The base authenticated user.
+   * *Privileges:* `Log out`, `Manage own profile` (change name, credentials).
+3. **Passenger (Customer):** Regular passenger account.
+   * *Privileges:* Inherits `Logged-in User`. Plus: `Book trip`, `Pay reservation`, `Cancel reservation`, `View own reservations`, `View reservation details`, `Show reservation QR`, `Search trips`.
+4. **Driver (Employee):** Bus drivers.
+   * *Privileges:* Inherits `Logged-in User`. Plus: `View assigned trips`, `Check-in passengers`, `Indicate trip start / completion`, `Indicate trip delay`, `Indicate arrival / departure from route stop`, `Start / finish boarding`.
+5. **Admin (Employee):** System dispatchers and managers.
+   * *Privileges:* Inherits `Logged-in User`. Plus: `Manage trips`, `Manage fleet`, `Manage drivers`, `Provide user support`, `Ban User account` (restricted to Passenger accounts).
+6. **SuperAdmin (Employee):** High-level administrators.
+   * *Privileges:* Inherits `Admin`. Plus: `Manage routes`, `Manage terminals`, `Ban Driver / Admin account` (banning other employees).
+
+### Banning & Authorization Business Logic
+* **Standard Admin Limits:** A standard `Admin` can ban `Passenger` accounts. At runtime, the ban service fetches the target user and validates that it is an instance of `Passenger`. If it is an instance of `Driver` or `Admin`, the request is rejected with `403 Forbidden`.
+* **SuperAdmin Privileges:** Only a `SuperAdmin` can ban standard `Admin` or `Driver` accounts, preventing regular dispatchers from locking out staff.
 
 ---
-
 
 ## 5. Unified Class Inheritance (JPA Joined Table + Polymorphic Getter)
 
 To optimize database scalability and avoid database-level `ENUM` constraints (which block database tables during migrations/schema updates and are detrimental to the scaling of distributed systems), the `role` enum column is completely removed from the `User` entity and the database `users` table.
 
-Instead, the system utilizes a **Pure Joined Table Inheritance** model where all user roles (Passengers, Drivers, Admins, SuperAdmins) are modeled as distinct Java classes inheriting from a shared base `User` entity. Since employees (drivers, admins) and customers (passengers) are strictly segregated business entities created through their own specialized procedures (they cannot be dynamically promoted or demoted in-system), they do not use composition and are modeled entirely through class-level inheritance.
+Instead, the system utilizes a **Pure Joined Table Inheritance** model where all user roles (Passengers, Drivers, Admins, SuperAdmins) are modeled as distinct Java classes inheriting from a shared base `User` entity. Since roles are immutable and assigned strictly at creation time, they are modeled entirely through class-level inheritance.
 
 ### Database Structure
 
 Using JPA's `@Inheritance(strategy = InheritanceType.JOINED)`, the relational database maps each subclass to its own distinct table containing only role-specific attributes:
 
-1. **`users` (Base table):** Acts as the credentials and core user profile repository.
-   * *Fields:* `id` (PK), `email`, `password`, `is_banned`, `banned_at`, `created_at`, `updated_at`.
-2. **`passenger` (Passenger subclass table):**
-   * *Fields:* `user_id` (PK, FK ➔ `users.id`), `loyalty_points`.
-3. **`driver` (Driver subclass table):**
-   * *Fields:* `user_id` (PK, FK ➔ `users.id`), `license_number`, `license_expiry`, `is_available`.
-4. **`admin` (Admin subclass table):**
-   * *Fields:* `user_id` (PK, FK ➔ `users.id`).
-5. **`super_admin` (SuperAdmin subclass table):**
-   * *Fields:* `user_id` (PK, FK ➔ `admin.user_id`).
+```sql
+-- Base table: core credentials and status
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
-This structure keeps the database strictly normalized. The role of any user is determined solely by the existence of a corresponding row in a subclass table (e.g. if a record exists in `super_admin`, the user is a `SUPER_ADMIN`).
+-- Passenger subclass table
+CREATE TABLE IF NOT EXISTS passenger (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    loyalty_points INTEGER NOT NULL DEFAULT 0
+);
+
+-- Driver subclass table
+CREATE TABLE IF NOT EXISTS driver (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    license_number VARCHAR(50) NOT NULL UNIQUE,
+    license_expiry DATE NOT NULL,
+    is_available BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- Admin subclass table
+CREATE TABLE IF NOT EXISTS admin (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- SuperAdmin subclass table (extends Admin)
+CREATE TABLE IF NOT EXISTS super_admin (
+    user_id BIGINT PRIMARY KEY REFERENCES admin(user_id) ON DELETE CASCADE
+);
+```
 
 ### Java Class Representation
+
+The Java code maps the class hierarchy cleanly using JPA annotations. Type-safety is enforced at compile time, and role retrieval is resolved polymorphically.
 
 ```java
 // Base abstract User entity mapped to 'users' table
 @Entity
 @Table(name = "users")
 @Inheritance(strategy = InheritanceType.JOINED)
-public abstract class User {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-    
+public abstract class User extends BaseEntity {
+    @Column(nullable = false, unique = true, length = 255)
     private String email;
-    private String password;
-    private boolean isBanned;
+
+    @Column(name = "password_hash", nullable = false, length = 255)
+    private String passwordHash;
+
+    @Column(name = "is_banned", nullable = false)
+    private boolean isBanned = false;
+
+    @Column(name = "banned_at")
     private OffsetDateTime bannedAt;
 
     // Polymorphic method to determine role dynamically
     public abstract String getRoleName();
 }
 
-// Passenger role mapped to 'passenger' table
+// Passenger role
 @Entity
 @Table(name = "passenger")
 public class Passenger extends User {
-    private Integer loyaltyPoints;
+    @Column(name = "loyalty_points", nullable = false)
+    private Integer loyaltyPoints = 0;
 
     @Override
     public String getRoleName() {
         return "PASSENGER";
     }
+    
+    // Getters and setters...
 }
 
-// Driver role mapped to 'driver' table
+// Driver role
 @Entity
 @Table(name = "driver")
 public class Driver extends User {
+    @Column(name = "license_number", nullable = false, unique = true)
     private String licenseNumber;
+
+    @Column(name = "license_expiry", nullable = false)
     private LocalDate licenseExpiry;
-    private boolean isAvailable;
+
+    @Column(name = "is_available", nullable = false)
+    private boolean isAvailable = true;
 
     @Override
     public String getRoleName() {
         return "DRIVER";
     }
+    
+    // Getters and setters...
 }
 
-// Admin role mapped to 'admin' table
+// Admin role
 @Entity
 @Table(name = "admin")
 public class Admin extends User {
@@ -135,7 +188,7 @@ public class Admin extends User {
     }
 }
 
-// SuperAdmin role mapped to 'super_admin' table extending Admin
+// SuperAdmin role extending Admin
 @Entity
 @Table(name = "super_admin")
 public class SuperAdmin extends Admin {
@@ -146,29 +199,43 @@ public class SuperAdmin extends Admin {
 }
 ```
 
-### Role Determination (Auth Service)
+### JWT Generation & Spring Security Integration
 
-During login, Hibernate performs a single optimized query with `LEFT JOIN`s across all subclass tables:
-```sql
-SELECT u.*, p.user_id, d.user_id, a.user_id, sa.user_id
-FROM users u
-LEFT JOIN passenger p ON u.id = p.user_id
-LEFT JOIN driver d ON u.id = d.user_id
-LEFT JOIN admin a ON u.id = a.user_id
-LEFT JOIN super_admin sa ON a.user_id = sa.user_id
-WHERE u.email = :email;
-```
+1. **Token Generation:**
+   During authentication, the Auth service loads the `User` object (which is polymorphically resolved to `Passenger`, `Driver`, `Admin`, or `SuperAdmin`). It embeds the role directly into the JWT claims:
+   ```java
+   String token = JWT.create()
+       .withSubject(user.getId().toString())
+       .withClaim("role", user.getRoleName())
+       .withExpiresAt(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
+       .sign(Algorithm.RSA256(publicKey, privateKey));
+   ```
 
-Based on which join returns a non-null primary key, Hibernate automatically instantiates the correct subclass in JVM memory (`Passenger`, `Driver`, `Admin`, or `SuperAdmin`).
+2. **Stateless Authorization (Resource Servers):**
+   Peripheral microservices and monolith modules verify the JWT in-memory using the public RSA key. They extract the `"role"` claim and populate the Spring Security context with `SimpleGrantedAuthority`:
+   ```java
+   String role = jwt.getClaim("role").asString();
+   List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role));
+   UsernamePasswordAuthenticationToken auth = 
+       new UsernamePasswordAuthenticationToken(userId, null, authorities);
+   SecurityContextHolder.getContext().setAuthentication(auth);
+   ```
 
-```java
-// Completely stateless role check using OOP polymorphism:
-String role = user.getRoleName();
-```
+3. **Controller Security Configuration:**
+   Method-level security is enforced using Spring's `@PreAuthorize` annotation, separating passenger and corporate workflows:
+   ```java
+   // Passenger-only endpoint
+   @PostMapping("/reservations")
+   @PreAuthorize("hasRole('PASSENGER')")
+   public ResponseEntity<ReservationResponse> bookTrip(...) { ... }
 
-### Architecture Benefits
+   // Admin-only endpoint
+   @PostMapping("/trips")
+   @PreAuthorize("hasRole('ADMIN')")
+   public ResponseEntity<TripResponse> createTrip(...) { ... }
 
-1. **Polymorphic Cleanliness:** Eliminates procedural `if-else` blocks and `instanceof` checks in the Java codebase.
-2. **Compile-time Type Safety:** Allows writing methods that only accept specific roles (e.g., `void executeDispatch(Admin admin)`), preventing developers from passing standard `User` or `Passenger` objects by mistake.
-3. **Database Normalization:** Eliminates duplicate columns and prevents database-level `ENUM` locking during schemas updates or scaling.
-4. **Complete Business Segregation:** Corporate roles (Drivers, Admins) are strictly segregated from customers (Passengers) at the class hierarchy level, preventing permission leakage.
+   // SuperAdmin-only endpoint
+   @PostMapping("/terminals")
+   @PreAuthorize("hasRole('SUPER_ADMIN')")
+   public ResponseEntity<TerminalResponse> createTerminal(...) { ... }
+   ```
