@@ -33,6 +33,9 @@ public class Reservation extends BaseEntity {
     @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
     private BigDecimal totalAmount;
 
+    @Column(nullable = false, length = 3)
+    private String currency = "CZK";
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
@@ -149,5 +152,13 @@ public class Reservation extends BaseEntity {
 
     public void setCancelReason(CancelReason cancelReason) {
         this.cancelReason = cancelReason;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public void setCurrency(String currency) {
+        this.currency = currency;
     }
 }
