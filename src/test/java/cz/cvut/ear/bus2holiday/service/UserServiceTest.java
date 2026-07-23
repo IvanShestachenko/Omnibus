@@ -6,7 +6,6 @@ import static org.mockito.Mockito.*;
 import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.exception.ForbiddenException;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,7 +32,6 @@ class UserServiceTest {
         testUser.setEmail("user@test.com");
         testUser.setFirstName("John");
         testUser.setLastName("Doe");
-        testUser.setRole(UserRole.user);
     }
 
     @Test

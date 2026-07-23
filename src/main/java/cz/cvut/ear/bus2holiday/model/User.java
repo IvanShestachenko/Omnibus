@@ -2,21 +2,16 @@ package cz.cvut.ear.bus2holiday.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
-
 import jakarta.persistence.*;
 
 import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
-import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
 @Entity
-@NamedQuery(name = "User.findByRole", query = "SELECT u FROM User u WHERE u.role = :role")
 @Table(name = "\"user\"")
 public class User extends BaseEntity {
 
@@ -45,11 +40,6 @@ public class User extends BaseEntity {
     @Column(name = "last_name", nullable = false, length = 100)
     private String lastName;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "role", nullable = false)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    private UserRole role = UserRole.user;
-
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -61,6 +51,10 @@ public class User extends BaseEntity {
     @JsonIgnore
     @OneToOne(mappedBy = "user", cascade = CascadeType.ALL)
     private Driver driver;
+
+    @JsonIgnore
+    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL)
+    private Admin admin;
 
     @JsonIgnore
     @OneToMany(mappedBy = "user")
@@ -137,14 +131,6 @@ public class User extends BaseEntity {
         this.lastName = lastName;
     }
 
-    public UserRole getRole() {
-        return role;
-    }
-
-    public void setRole(UserRole role) {
-        this.role = role;
-    }
-
     public OffsetDateTime getCreatedAt() {
         return createdAt;
     }
@@ -174,6 +160,35 @@ public class User extends BaseEntity {
             driver.setUser(this);
         }
         this.driver = driver;
+    }
+
+    public Admin getAdmin() {
+        return admin;
+    }
+
+    public void setAdmin(Admin admin) {
+        if (admin == null) {
+            if (this.admin != null) {
+                this.admin.setUser(null);
+            }
+        } else {
+            admin.setUser(this);
+        }
+        this.admin = admin;
+    }
+
+    /**
+     * Derives the role from composed relations at runtime instead of a stored enum, so promotion
+     * (e.g. admin to super-admin) is an insert/delete rather than an update of this row.
+     */
+    public String getRoleName() {
+        if (admin != null) {
+            return admin.getSuperAdmin() != null ? "super_admin" : "admin";
+        }
+        if (driver != null) {
+            return "driver";
+        }
+        return "user";
     }
 
     public Set<Reservation> getReservations() {

@@ -13,7 +13,6 @@ import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.RegisterRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,7 +69,6 @@ public class AuthControllerIntegrationTest extends TestContainerConfig {
         user.setEmail("jane@example.com");
         user.setPasswordHash(passwordEncoder.encode("password123"));
         user.setPhone("987654321");
-        user.setRole(UserRole.user);
         userRepository.save(user);
 
         LoginRequest loginRequest = new LoginRequest("jane@example.com", "password123");
@@ -97,7 +95,6 @@ public class AuthControllerIntegrationTest extends TestContainerConfig {
         user.setPasswordHash(passwordEncoder.encode("password123"));
         user.setFirstName("Jane");
         user.setLastName("Hoper");
-        user.setRole(UserRole.user);
         userRepository.save(user);
 
         LoginRequest loginRequest = new LoginRequest("janehoper@example.com", "wrongpassword");

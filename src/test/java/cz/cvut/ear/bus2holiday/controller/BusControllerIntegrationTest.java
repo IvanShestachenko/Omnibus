@@ -11,10 +11,10 @@ import cz.cvut.ear.bus2holiday.dao.BusRepository;
 import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Admin;
 import cz.cvut.ear.bus2holiday.model.Bus;
 import cz.cvut.ear.bus2holiday.model.User;
 import cz.cvut.ear.bus2holiday.model.enums.BusStatus;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +52,7 @@ public class BusControllerIntegrationTest extends TestContainerConfig {
         admin.setPasswordHash(passwordEncoder.encode("admin123"));
         admin.setFirstName("Admin");
         admin.setLastName("User");
-        admin.setRole(UserRole.admin);
+        admin.setAdmin(new Admin());
         userRepo.save(admin);
 
         User user = new User();
@@ -60,7 +60,6 @@ public class BusControllerIntegrationTest extends TestContainerConfig {
         user.setPasswordHash(passwordEncoder.encode("pass123"));
         user.setFirstName("Regular");
         user.setLastName("User");
-        user.setRole(UserRole.user);
         userRepo.save(user);
 
         adminToken = loginAndGetToken("admin123@test.com", "admin123");

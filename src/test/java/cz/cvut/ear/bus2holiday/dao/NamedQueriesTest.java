@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.cvut.ear.bus2holiday.TestContainerConfig;
 import cz.cvut.ear.bus2holiday.model.*;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -33,43 +32,6 @@ public class NamedQueriesTest extends TestContainerConfig {
     @Autowired private TripRepository tripRepository;
     @Autowired private BusRepository busRepository;
     @Autowired private DriverRepository driverRepository;
-
-    @Test
-    public void findByRole_ShouldReturnUsersWithSpecifiedRole() {
-        User user1 = new User();
-        user1.setFirstName("Misha");
-        user1.setLastName("Admin");
-        user1.setEmail("misha@example.com");
-        user1.setPasswordHash("hash");
-        user1.setPhone("123456789");
-        user1.setRole(UserRole.admin);
-        userRepository.save(user1);
-
-        User user2 = new User();
-        user2.setFirstName("Vanya");
-        user2.setLastName("User");
-        user2.setEmail("vanya@example.com");
-        user2.setPasswordHash("hash");
-        user2.setPhone("987654321");
-        user2.setRole(UserRole.user);
-        userRepository.save(user2);
-
-        List<User> admins =
-                em.createNamedQuery("User.findByRole", User.class)
-                        .setParameter("role", UserRole.admin)
-                        .getResultList();
-
-        assertEquals(1, admins.size());
-        assertEquals("Misha", admins.get(0).getFirstName());
-
-        List<User> users =
-                em.createNamedQuery("User.findByRole", User.class)
-                        .setParameter("role", UserRole.user)
-                        .getResultList();
-
-        assertEquals(1, users.size());
-        assertEquals("Vanya", users.get(0).getFirstName());
-    }
 
     @Test
     public void findAllActive_ShouldReturnOnlyActiveRoutes() {
@@ -144,7 +106,6 @@ public class NamedQueriesTest extends TestContainerConfig {
         du.setPasswordHash("hash");
         du.setFirstName("Driver");
         du.setLastName("Queries");
-        du.setRole(UserRole.driver);
         User savedDu = userRepository.save(du);
 
         Driver driver = new Driver();

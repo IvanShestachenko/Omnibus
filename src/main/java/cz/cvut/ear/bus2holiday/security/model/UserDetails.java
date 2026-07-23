@@ -23,7 +23,7 @@ public class UserDetails implements org.springframework.security.core.userdetail
 
     /**
      * Builds a principal from an already-known set of authorities (e.g. decoded from a JWT's
-     * {@code roles} claim), without deriving the role from {@code user.getRole()}. Used when
+     * {@code roles} claim), without deriving the role from {@code user.getRoleName()}. Used when
      * {@code user} is a detached stub populated only from token claims.
      */
     public UserDetails(User user, Collection<GrantedAuthority> authorities) {
@@ -34,7 +34,7 @@ public class UserDetails implements org.springframework.security.core.userdetail
     }
 
     private void addUserRole() {
-        authorities.add(new SimpleGrantedAuthority("ROLE_" + user.getRole().name().toUpperCase()));
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + user.getRoleName().toUpperCase()));
     }
 
     @Override

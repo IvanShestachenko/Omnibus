@@ -12,8 +12,8 @@ import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.UpdateUserRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Admin;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,7 +50,6 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
         testUser.setPasswordHash(passwordEncoder.encode("password123"));
         testUser.setFirstName("Regular");
         testUser.setLastName("User");
-        testUser.setRole(UserRole.user);
         testUser = userRepo.save(testUser);
 
         adminUser = new User();
@@ -58,7 +57,7 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
         adminUser.setPasswordHash(passwordEncoder.encode("admin123"));
         adminUser.setFirstName("Admin");
         adminUser.setLastName("User");
-        adminUser.setRole(UserRole.admin);
+        adminUser.setAdmin(new Admin());
         adminUser = userRepo.save(adminUser);
 
         userToken = loginAndGetToken("user@test.com", "password123");

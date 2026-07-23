@@ -10,9 +10,9 @@ import cz.cvut.ear.bus2holiday.dao.DriverRepository;
 import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Admin;
 import cz.cvut.ear.bus2holiday.model.Driver;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +53,7 @@ public class DriverControllerIntegrationTest extends TestContainerConfig {
         admin.setPasswordHash(passwordEncoder.encode("admin123"));
         admin.setFirstName("Admin");
         admin.setLastName("User");
-        admin.setRole(UserRole.admin);
+        admin.setAdmin(new Admin());
         userRepo.save(admin);
 
         driverUser = new User();
@@ -61,11 +61,10 @@ public class DriverControllerIntegrationTest extends TestContainerConfig {
         driverUser.setPasswordHash(passwordEncoder.encode("driver123"));
         driverUser.setFirstName("John");
         driverUser.setLastName("Driver");
-        driverUser.setRole(UserRole.driver);
         driverUser = userRepo.save(driverUser);
 
         testDriver = new Driver();
-        testDriver.setUser(driverUser);
+        driverUser.setDriver(testDriver);
         testDriver.setLicenseNumber("DL-123456");
         testDriver.setLicenseExpiry(LocalDate.now().plusYears(2));
         testDriver.setAvailable(true);
@@ -134,11 +133,10 @@ public class DriverControllerIntegrationTest extends TestContainerConfig {
         otherUser.setPasswordHash(passwordEncoder.encode("other123"));
         otherUser.setFirstName("Other");
         otherUser.setLastName("Driver");
-        otherUser.setRole(UserRole.driver);
         otherUser = userRepo.save(otherUser);
 
         Driver otherDriver = new Driver();
-        otherDriver.setUser(otherUser);
+        otherUser.setDriver(otherDriver);
         otherDriver.setLicenseNumber("DL-999999");
         otherDriver.setLicenseExpiry(LocalDate.now().plusYears(1));
         driverRepo.save(otherDriver);

@@ -8,7 +8,6 @@ import cz.cvut.ear.bus2holiday.dto.request.PassengerSeatRequest;
 import cz.cvut.ear.bus2holiday.dto.request.ReservationRequest;
 import cz.cvut.ear.bus2holiday.exception.SeatUnavailableException;
 import cz.cvut.ear.bus2holiday.model.*;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +54,6 @@ public class ReservationServiceIntegrationTest extends TestContainerConfig {
         u.setPasswordHash("hash");
         u.setFirstName("Test");
         u.setLastName("User");
-        u.setRole(UserRole.user);
         testUser = userRepo.save(u);
 
         Bus bus = new Bus();
@@ -72,7 +70,6 @@ public class ReservationServiceIntegrationTest extends TestContainerConfig {
         du.setPasswordHash("hash");
         du.setFirstName("Test");
         du.setLastName("Driver");
-        du.setRole(UserRole.driver);
         User savedDu = userRepo.save(du);
 
         Driver driver = new Driver();

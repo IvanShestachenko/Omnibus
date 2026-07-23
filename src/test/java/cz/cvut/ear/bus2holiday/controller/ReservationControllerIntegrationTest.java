@@ -16,7 +16,6 @@ import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
 import cz.cvut.ear.bus2holiday.model.*;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 import cz.cvut.ear.bus2holiday.model.enums.TripStatus;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,7 +66,6 @@ public class ReservationControllerIntegrationTest extends TestContainerConfig {
         testUser.setPasswordHash(passwordEncoder.encode("password123"));
         testUser.setFirstName("John");
         testUser.setLastName("Traveler");
-        testUser.setRole(UserRole.user);
         testUser = userRepo.save(testUser);
 
         MvcResult loginResult =
@@ -100,7 +98,6 @@ public class ReservationControllerIntegrationTest extends TestContainerConfig {
         du.setPasswordHash(passwordEncoder.encode("password123"));
         du.setFirstName("Driver");
         du.setLastName("Test");
-        du.setRole(UserRole.driver);
         User savedDu = userRepo.save(du);
 
         Driver driver = new Driver();
