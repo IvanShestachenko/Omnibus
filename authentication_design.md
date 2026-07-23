@@ -55,90 +55,120 @@ High-risk administrative operations—specifically banning standard administrato
 ---
 
 
-## 5. Inheritance and Roles
+## 5. Unified Class Inheritance (JPA Joined Table + Polymorphic Getter)
 
-To optimize database scalability and avoid database-level `ENUM` constraints (which block database tables during migrations/schema updates and are detrimental to the scaling of distributed systems), the `role` enum column is completely removed from the `User` entity and the database `users` table. 
+To optimize database scalability and avoid database-level `ENUM` constraints (which block database tables during migrations/schema updates and are detrimental to the scaling of distributed systems), the `role` enum column is completely removed from the `User` entity and the database `users` table.
 
-Instead, the separation of user roles is replaced by database and class-level relationships, mapping permissions dynamically at runtime. Below, we compare two approaches for modeling this role separation without any database-level role enums.
+Instead, the system utilizes a **Pure Joined Table Inheritance** model where all user roles (Passengers, Drivers, Admins, SuperAdmins) are modeled as distinct Java classes inheriting from a shared base `User` entity. Since employees (drivers, admins) and customers (passengers) are strictly segregated business entities created through their own specialized procedures (they cannot be dynamically promoted or demoted in-system), they do not use composition and are modeled entirely through class-level inheritance.
 
+### Database Structure
 
-### Approach 1: Pure Composition (Shared Primary Keys via MapsId)
+Using JPA's `@Inheritance(strategy = InheritanceType.JOINED)`, the relational database maps each subclass to its own distinct table containing only role-specific attributes:
 
-All roles are modelled as completely independent JPA entities with their own physical database tables. There is no class inheritance (`extends`) in Java.
+1. **`users` (Base table):** Acts as the credentials and core user profile repository.
+   * *Fields:* `id` (PK), `email`, `password`, `is_banned`, `banned_at`, `created_at`, `updated_at`.
+2. **`passenger` (Passenger subclass table):**
+   * *Fields:* `user_id` (PK, FK ➔ `users.id`), `loyalty_points`.
+3. **`driver` (Driver subclass table):**
+   * *Fields:* `user_id` (PK, FK ➔ `users.id`), `license_number`, `license_expiry`, `is_available`.
+4. **`admin` (Admin subclass table):**
+   * *Fields:* `user_id` (PK, FK ➔ `users.id`).
+5. **`super_admin` (SuperAdmin subclass table):**
+   * *Fields:* `user_id` (PK, FK ➔ `admin.user_id`).
 
-* **DB Structure:**
-  * `users` table acts as the credentials/base info table.
-  * `driver`, `admin`, and `super_admin` are role extension tables linked by their Primary Keys (`user_id`) to the `users` table.
-* **Java Representation:**
-  ```java
-  // users table (Base Entity)
-  public class User {
-      @OneToOne(mappedBy = "user") private Driver driver;
-      @OneToOne(mappedBy = "user") private Admin admin;
-  }
-  
-  // admin table
-  public class Admin {
-      @Id private Long userId;
-      @OneToOne @MapsId @JoinColumn(name = "user_id") private User user;
-      @OneToOne(mappedBy = "admin") private SuperAdmin superAdmin;
-  }
-  
-  // super_admin table
-  public class SuperAdmin {
-      @Id private Long userId;
-      @OneToOne @MapsId @JoinColumn(name = "user_id") private Admin admin;
-  }
-  ```
-* **Role Determination (AuthService at Login):**
-  ```java
-  public String determineUserRole(User user) {
-      if (user.getAdmin() != null) {
-          if (user.getAdmin().getSuperAdmin() != null) return "SUPER_ADMIN";
-          return "ADMIN";
-      }
-      if (user.getDriver() != null) return "DRIVER";
-      return "USER";
-  }
-  ```
-* **Pros:** Highly uniform database design where all roles use the exact same `@MapsId` pattern. Straightforward database queries with zero JPA inheritance magic.
+This structure keeps the database strictly normalized. The role of any user is determined solely by the existence of a corresponding row in a subclass table (e.g. if a record exists in `super_admin`, the user is a `SUPER_ADMIN`).
 
----
+### Java Class Representation
 
-### Approach 2: Hybrid Class Inheritance (JPA Joined Table + Polymorphic Getter)
+```java
+// Base abstract User entity mapped to 'users' table
+@Entity
+@Table(name = "users")
+@Inheritance(strategy = InheritanceType.JOINED)
+public abstract class User {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    
+    private String email;
+    private String password;
+    private boolean isBanned;
+    private OffsetDateTime bannedAt;
 
-Administrative roles utilize Java class inheritance (`extends`) and JPA's `Joined Table` strategy. The role is determined dynamically at runtime via OOP polymorphism. Driver remains a separate composition entity.
+    // Polymorphic method to determine role dynamically
+    public abstract String getRoleName();
+}
 
-* **DB Structure:**
-  * `users` is the base table.
-  * `admin` table extends `users` (primary key `user_id` is a foreign key to `users.id`).
-  * `super_admin` table extends `admin` (primary key `user_id` is a foreign key to `admin.user_id`).
-  * Hibernate determines the active subclass automatically by performing a `LEFT JOIN` on these tables at query time (no discriminator column is needed).
-* **Java Representation:**
-  ```java
-  // users table (Base class)
-  @Inheritance(strategy = InheritanceType.JOINED)
-  public class User {
-      @OneToOne(mappedBy = "user") private Driver driver;
-      
-      public String getRoleName() {
-          return (this.driver != null) ? "DRIVER" : "USER";
-      }
-  }
-  
-  // admin table (Extends User)
-  public class Admin extends User {
-      @Override public String getRoleName() { return "ADMIN"; }
-  }
-  
-  // super_admin table (Extends Admin)
-  public class SuperAdmin extends Admin {
-      @Override public String getRoleName() { return "SUPER_ADMIN"; }
-  }
-  ```
-* **Role Determination (AuthService at Login):**
-  ```java
-  // Completely stateless-like check using OOP polymorphism:
-  String role = user.getRoleName();
-  ```
-* **Pros:** Elegant object-oriented code mapping in Java. Eliminates procedural `if-else` blocks and `instanceof` checks for administrative roles.
+// Passenger role mapped to 'passenger' table
+@Entity
+@Table(name = "passenger")
+public class Passenger extends User {
+    private Integer loyaltyPoints;
+
+    @Override
+    public String getRoleName() {
+        return "PASSENGER";
+    }
+}
+
+// Driver role mapped to 'driver' table
+@Entity
+@Table(name = "driver")
+public class Driver extends User {
+    private String licenseNumber;
+    private LocalDate licenseExpiry;
+    private boolean isAvailable;
+
+    @Override
+    public String getRoleName() {
+        return "DRIVER";
+    }
+}
+
+// Admin role mapped to 'admin' table
+@Entity
+@Table(name = "admin")
+public class Admin extends User {
+    @Override
+    public String getRoleName() {
+        return "ADMIN";
+    }
+}
+
+// SuperAdmin role mapped to 'super_admin' table extending Admin
+@Entity
+@Table(name = "super_admin")
+public class SuperAdmin extends Admin {
+    @Override
+    public String getRoleName() {
+        return "SUPER_ADMIN";
+    }
+}
+```
+
+### Role Determination (Auth Service)
+
+During login, Hibernate performs a single optimized query with `LEFT JOIN`s across all subclass tables:
+```sql
+SELECT u.*, p.user_id, d.user_id, a.user_id, sa.user_id
+FROM users u
+LEFT JOIN passenger p ON u.id = p.user_id
+LEFT JOIN driver d ON u.id = d.user_id
+LEFT JOIN admin a ON u.id = a.user_id
+LEFT JOIN super_admin sa ON a.user_id = sa.user_id
+WHERE u.email = :email;
+```
+
+Based on which join returns a non-null primary key, Hibernate automatically instantiates the correct subclass in JVM memory (`Passenger`, `Driver`, `Admin`, or `SuperAdmin`).
+
+```java
+// Completely stateless role check using OOP polymorphism:
+String role = user.getRoleName();
+```
+
+### Architecture Benefits
+
+1. **Polymorphic Cleanliness:** Eliminates procedural `if-else` blocks and `instanceof` checks in the Java codebase.
+2. **Compile-time Type Safety:** Allows writing methods that only accept specific roles (e.g., `void executeDispatch(Admin admin)`), preventing developers from passing standard `User` or `Passenger` objects by mistake.
+3. **Database Normalization:** Eliminates duplicate columns and prevents database-level `ENUM` locking during schemas updates or scaling.
+4. **Complete Business Segregation:** Corporate roles (Drivers, Admins) are strictly segregated from customers (Passengers) at the class hierarchy level, preventing permission leakage.
