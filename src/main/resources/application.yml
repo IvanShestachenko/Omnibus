@@ -16,8 +16,6 @@ spring:
       # Schema is now owned by Flyway migrations; Hibernate only validates the mapping.
       ddl-auto: validate
     show-sql: false
-    # data.sql runs AFTER Flyway/Hibernate init (seeds data)
-    defer-datasource-initialization: true
   sql:
     init:
       mode: never
