@@ -74,9 +74,15 @@ deploy-k3s:
     - export DB_USER
     - export DB_PASSWORD
     - export JWT_SECRET
+    - kubectl apply -f k8s/namespace.yaml
+    - |
+      kubectl create secret docker-registry gitlab-registry \
+        --docker-server="$CI_REGISTRY" \
+        --docker-username="$CI_REGISTRY_USER" \
+        --docker-password="$CI_REGISTRY_PASSWORD" \
+        -n omnibus --dry-run=client -o yaml | kubectl apply -f -
     - envsubst < k8s/db-secret.template.yaml | kubectl apply -f -
     - envsubst < k8s/jwt-secret.template.yaml | kubectl apply -f -
-    - kubectl apply -f k8s/namespace.yaml
     - kubectl apply -f k8s/backend-config.yaml
     - kubectl apply -f k8s/postgres-statefulset.yaml
     - envsubst < k8s/backend-deployment.yaml | kubectl apply -f -

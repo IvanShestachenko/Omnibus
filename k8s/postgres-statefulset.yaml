@@ -35,6 +35,11 @@ spec:
           envFrom:
             - secretRef:
                 name: omnibus-db-secret
+          env:
+            # subPath below leaves lost+found in the mount root, which the postgres
+            # image's initdb refuses to run against unless PGDATA is a subdirectory.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
           volumeMounts:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data
