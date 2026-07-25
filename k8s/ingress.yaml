@@ -1,0 +1,26 @@
+# Replace api.omnibus.example.com with the real domain before applying,
+# and point its DNS A record at the k3s VM's public IP.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: backend-ingress
+  namespace: omnibus
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - api.omnibus.example.com
+      secretName: backend-tls
+  rules:
+    - host: api.omnibus.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 8080

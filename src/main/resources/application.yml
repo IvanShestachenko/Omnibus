@@ -32,3 +32,19 @@ jwt:
   public-key: ${JWT_PUBLIC_KEY:classpath:keys/dev-public.pem}
   # 12h session lifetime (business requirement floor - see banned-user blacklist design)
   expiration: ${JWT_EXPIRATION:43200000}
+
+# Kubernetes liveness/readiness probes
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
