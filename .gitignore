@@ -33,3 +33,8 @@ build/
 ### VS Code ###
 .vscode/
 src/main/resources/data.sql
+
+### Secrets - never commit real keys generated for prod CI/CD variables ###
+*.pem
+*.pem.b64
+jwt-*-prod*

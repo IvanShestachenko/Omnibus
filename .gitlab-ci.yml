@@ -72,7 +72,8 @@ deploy-k3s:
     - export CI_REGISTRY_IMAGE
     - export DB_USER
     - export DB_PASSWORD
-    - export JWT_SECRET
+    - export JWT_PRIVATE_KEY_B64
+    - export JWT_PUBLIC_KEY_B64
     - kubectl apply -f k8s/namespace.yaml
     - |
       kubectl create secret docker-registry gitlab-registry \

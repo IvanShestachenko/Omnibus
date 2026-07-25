@@ -27,8 +27,18 @@ spec:
                 name: omnibus-config
             - secretRef:
                 name: omnibus-db-secret
-            - secretRef:
-                name: omnibus-jwt-secret
+          env:
+            # RS256 keypair is mounted as files below, not dumped as env vars —
+            # the app resolves these via Spring's file: resource loader, same
+            # as its classpath: default for local dev.
+            - name: JWT_PRIVATE_KEY
+              value: file:/etc/omnibus/jwt/private.pem
+            - name: JWT_PUBLIC_KEY
+              value: file:/etc/omnibus/jwt/public.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/omnibus/jwt
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -48,6 +58,10 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: omnibus-jwt-secret
 ---
 apiVersion: v1
 kind: Service
