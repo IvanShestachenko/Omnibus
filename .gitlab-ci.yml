@@ -60,7 +60,6 @@ docker-build:
       fi
   only:
     - main
-    - develop
 
 deploy-k3s:
   stage: deploy
