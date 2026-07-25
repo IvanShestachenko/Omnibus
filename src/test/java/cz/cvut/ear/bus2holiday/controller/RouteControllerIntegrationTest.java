@@ -13,11 +13,12 @@ import cz.cvut.ear.bus2holiday.dao.TerminalRepository;
 import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Admin;
 import cz.cvut.ear.bus2holiday.model.Route;
 import cz.cvut.ear.bus2holiday.model.RouteStop;
+import cz.cvut.ear.bus2holiday.model.SuperAdmin;
 import cz.cvut.ear.bus2holiday.model.Terminal;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,7 @@ public class RouteControllerIntegrationTest extends TestContainerConfig {
     @Autowired private PasswordEncoder passwordEncoder;
 
     private String adminToken;
+    private String superAdminToken;
     private Route testRoute;
     private Terminal testTerminal;
 
@@ -56,15 +58,22 @@ public class RouteControllerIntegrationTest extends TestContainerConfig {
         terminalRepo.deleteAll();
         userRepo.deleteAll();
 
-        User admin = new User();
+        User admin = new Admin();
         admin.setEmail("admin@test.com");
         admin.setPasswordHash(passwordEncoder.encode("admin123"));
         admin.setFirstName("Admin");
         admin.setLastName("User");
-        admin.setRole(UserRole.admin);
         userRepo.save(admin);
 
+        User superAdminUser = new SuperAdmin();
+        superAdminUser.setEmail("superadmin@test.com");
+        superAdminUser.setPasswordHash(passwordEncoder.encode("super123"));
+        superAdminUser.setFirstName("Super");
+        superAdminUser.setLastName("Admin");
+        userRepo.save(superAdminUser);
+
         adminToken = loginAndGetToken("admin@test.com", "admin123");
+        superAdminToken = loginAndGetToken("superadmin@test.com", "super123");
 
         testTerminal = new Terminal();
         testTerminal.setName("Prague Central");
@@ -115,14 +124,14 @@ public class RouteControllerIntegrationTest extends TestContainerConfig {
     }
 
     @Test
-    void createRoute_AsAdmin_ShouldSucceed() throws Exception {
+    void createRoute_AsSuperAdmin_ShouldSucceed() throws Exception {
         Route newRoute = new Route();
         newRoute.setName("Brno - Ostrava");
         newRoute.setActive(true);
 
         mockMvc.perform(
                         post("/api/routes")
-                                .header("Authorization", adminToken)
+                                .header("Authorization", superAdminToken)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(newRoute)))
                 .andExpect(status().isCreated())
@@ -132,13 +141,37 @@ public class RouteControllerIntegrationTest extends TestContainerConfig {
     }
 
     @Test
-    void deleteRoute_AsAdmin_ShouldSucceed() throws Exception {
+    void createRoute_AsPlainAdmin_ShouldFail403() throws Exception {
+        Route newRoute = new Route();
+        newRoute.setName("Brno - Ostrava");
+        newRoute.setActive(true);
+
+        mockMvc.perform(
+                        post("/api/routes")
+                                .header("Authorization", adminToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(newRoute)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deleteRoute_AsSuperAdmin_ShouldSucceed() throws Exception {
         mockMvc.perform(
                         delete("/api/routes/" + testRoute.getId())
-                                .header("Authorization", adminToken))
+                                .header("Authorization", superAdminToken))
                 .andExpect(status().isNoContent());
 
         assertEquals(0, routeRepo.count());
+    }
+
+    @Test
+    void deleteRoute_AsPlainAdmin_ShouldFail403() throws Exception {
+        mockMvc.perform(
+                        delete("/api/routes/" + testRoute.getId())
+                                .header("Authorization", adminToken))
+                .andExpect(status().isForbidden());
+
+        assertEquals(1, routeRepo.count());
     }
 
     @Test

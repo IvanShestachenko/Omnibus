@@ -5,8 +5,8 @@ import cz.cvut.ear.bus2holiday.dto.mapper.UserMapper;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.RegisterRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 import cz.cvut.ear.bus2holiday.security.JwtIssuer;
 
 import org.springframework.security.authentication.AuthenticationManager;
@@ -61,7 +61,7 @@ public class AuthService {
             throw new IllegalArgumentException("Email already exists");
         }
 
-        User user = new User();
+        User user = new Passenger();
         user.setFirstName(request.firstName());
         user.setLastName(request.lastName());
         user.setEmail(request.email());
@@ -69,7 +69,6 @@ public class AuthService {
         // Save phone as null if blank to avoid violating unique constraint
         user.setPhone(request.phone() == null || request.phone().isBlank() ? null : request.phone());
         user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRole(UserRole.user);
 
         // Map country to currency if currency is not specified
         String currency = request.preferredCurrency();

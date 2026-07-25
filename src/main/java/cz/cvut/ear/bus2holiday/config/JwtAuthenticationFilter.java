@@ -1,5 +1,8 @@
 package cz.cvut.ear.bus2holiday.config;
 
+import com.github.benmanes.caffeine.cache.Cache;
+
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
 import cz.cvut.ear.bus2holiday.security.JwtVerifier;
 import cz.cvut.ear.bus2holiday.security.model.UserDetails;
@@ -37,9 +40,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger LOG = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtVerifier jwtVerifier;
+    private final Cache<Long, Boolean> bannedUsersCache;
 
-    public JwtAuthenticationFilter(JwtVerifier jwtVerifier) {
+    public JwtAuthenticationFilter(JwtVerifier jwtVerifier, Cache<Long, Boolean> bannedUsersCache) {
         this.jwtVerifier = jwtVerifier;
+        this.bannedUsersCache = bannedUsersCache;
     }
 
     @Override
@@ -53,20 +58,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             if (StringUtils.hasText(jwt) && jwtVerifier.validateToken(jwt)) {
                 Claims claims = jwtVerifier.parseClaims(jwt);
+                Long userId = claims.get("userId", Long.class);
 
-                User principal = new User();
-                principal.setId(claims.get("userId", Long.class));
-                principal.setEmail(claims.getSubject());
+                if (bannedUsersCache.getIfPresent(userId) == null) {
+                    // Detached stub, never persisted — concrete subtype is irrelevant since the
+                    // authenticated roles come from the JWT's "roles" claim, not getRoleName().
+                    User principal = new Passenger();
+                    principal.setId(userId);
+                    principal.setEmail(claims.getSubject());
 
-                List<GrantedAuthority> authorities = authoritiesFromClaims(claims);
-                UserDetails userDetails = new UserDetails(principal, authorities);
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(
-                                userDetails, null, authorities);
-                authentication.setDetails(
-                        new WebAuthenticationDetailsSource().buildDetails(request));
+                    List<GrantedAuthority> authorities = authoritiesFromClaims(claims);
+                    UserDetails userDetails = new UserDetails(principal, authorities);
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(
+                                    userDetails, null, authorities);
+                    authentication.setDetails(
+                            new WebAuthenticationDetailsSource().buildDetails(request));
 
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             }
         } catch (Exception ex) {
             LOG.error("Could not set user authentication in security context", ex);

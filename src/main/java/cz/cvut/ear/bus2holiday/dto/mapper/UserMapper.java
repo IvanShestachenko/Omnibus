@@ -17,6 +17,6 @@ public class UserMapper {
                 user.getPreferredCurrency(),
                 user.getCountry(),
                 user.getAvatarData(),
-                user.getRole());
+                user.getRoleName());
     }
 }

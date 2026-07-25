@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.cvut.ear.bus2holiday.TestContainerConfig;
 import cz.cvut.ear.bus2holiday.model.*;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -33,43 +32,6 @@ public class NamedQueriesTest extends TestContainerConfig {
     @Autowired private TripRepository tripRepository;
     @Autowired private BusRepository busRepository;
     @Autowired private DriverRepository driverRepository;
-
-    @Test
-    public void findByRole_ShouldReturnUsersWithSpecifiedRole() {
-        User user1 = new User();
-        user1.setFirstName("Misha");
-        user1.setLastName("Admin");
-        user1.setEmail("misha@example.com");
-        user1.setPasswordHash("hash");
-        user1.setPhone("123456789");
-        user1.setRole(UserRole.admin);
-        userRepository.save(user1);
-
-        User user2 = new User();
-        user2.setFirstName("Vanya");
-        user2.setLastName("User");
-        user2.setEmail("vanya@example.com");
-        user2.setPasswordHash("hash");
-        user2.setPhone("987654321");
-        user2.setRole(UserRole.user);
-        userRepository.save(user2);
-
-        List<User> admins =
-                em.createNamedQuery("User.findByRole", User.class)
-                        .setParameter("role", UserRole.admin)
-                        .getResultList();
-
-        assertEquals(1, admins.size());
-        assertEquals("Misha", admins.get(0).getFirstName());
-
-        List<User> users =
-                em.createNamedQuery("User.findByRole", User.class)
-                        .setParameter("role", UserRole.user)
-                        .getResultList();
-
-        assertEquals(1, users.size());
-        assertEquals("Vanya", users.get(0).getFirstName());
-    }
 
     @Test
     public void findAllActive_ShouldReturnOnlyActiveRoutes() {
@@ -139,16 +101,11 @@ public class NamedQueriesTest extends TestContainerConfig {
         bus.setSeatLayout("{}");
         busRepository.save(bus);
 
-        User du = new User();
-        du.setEmail("driver.queries@test.com");
-        du.setPasswordHash("hash");
-        du.setFirstName("Driver");
-        du.setLastName("Queries");
-        du.setRole(UserRole.driver);
-        User savedDu = userRepository.save(du);
-
         Driver driver = new Driver();
-        driver.setUser(savedDu);
+        driver.setEmail("driver.queries@test.com");
+        driver.setPasswordHash("hash");
+        driver.setFirstName("Driver");
+        driver.setLastName("Queries");
         driver.setLicenseNumber("DL-queries");
         driver.setLicenseExpiry(LocalDate.now().plusYears(5));
         driver.setAvailable(true);
@@ -179,5 +136,43 @@ public class NamedQueriesTest extends TestContainerConfig {
 
         assertEquals(1, result.size());
         assertEquals(trip1.getId(), result.get(0).getId());
+    }
+
+    @Test
+    public void findBannedUserIdsSince_ShouldResolveAcrossConcreteSubtypes() {
+        // User is now an abstract JOINED-inheritance root — this locks down that JPQL against it
+        // (banned/bannedAt live on the abstract class) still resolves correctly no matter which
+        // concrete leaf table (passenger vs driver) the row actually lives in.
+        Passenger bannedPassenger = new Passenger();
+        bannedPassenger.setEmail("banned.passenger@test.com");
+        bannedPassenger.setPasswordHash("hash");
+        bannedPassenger.setFirstName("Banned");
+        bannedPassenger.setLastName("Passenger");
+        bannedPassenger.ban();
+        userRepository.save(bannedPassenger);
+
+        Driver bannedDriver = new Driver();
+        bannedDriver.setEmail("banned.driver@test.com");
+        bannedDriver.setPasswordHash("hash");
+        bannedDriver.setFirstName("Banned");
+        bannedDriver.setLastName("Driver");
+        bannedDriver.setLicenseNumber("DL-banned");
+        bannedDriver.setLicenseExpiry(LocalDate.now().plusYears(1));
+        bannedDriver.ban();
+        driverRepository.save(bannedDriver);
+
+        Passenger notBanned = new Passenger();
+        notBanned.setEmail("not.banned@test.com");
+        notBanned.setPasswordHash("hash");
+        notBanned.setFirstName("Not");
+        notBanned.setLastName("Banned");
+        userRepository.save(notBanned);
+
+        List<Long> bannedIds =
+                userRepository.findBannedUserIdsSince(OffsetDateTime.now(ZoneOffset.UTC).minusDays(2));
+
+        assertTrue(bannedIds.contains(bannedPassenger.getId()));
+        assertTrue(bannedIds.contains(bannedDriver.getId()));
+        assertTrue(!bannedIds.contains(notBanned.getId()));
     }
 }

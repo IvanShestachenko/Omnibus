@@ -7,6 +7,7 @@ import cz.cvut.ear.bus2holiday.dao.PaymentRepository;
 import cz.cvut.ear.bus2holiday.dao.ReservationRepository;
 import cz.cvut.ear.bus2holiday.exception.ForbiddenException;
 import cz.cvut.ear.bus2holiday.exception.ReservationNotFoundException;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.Payment;
 import cz.cvut.ear.bus2holiday.model.Reservation;
 import cz.cvut.ear.bus2holiday.model.User;
@@ -38,7 +39,7 @@ class PaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        testUser = new User();
+        testUser = new Passenger();
         testUser.setId(1L);
         testUser.setEmail("user@test.com");
 
