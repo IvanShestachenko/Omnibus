@@ -6,4 +6,5 @@ metadata:
 data:
   PORT: "8080"
   SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bus2holiday
-  SPRING_JPA_HIBERNATE_DDL_AUTO: update
+  # Schema is owned by Flyway (see application.yml's ddl-auto: validate) — no
+  # override here, so this environment can't silently drift from that.
