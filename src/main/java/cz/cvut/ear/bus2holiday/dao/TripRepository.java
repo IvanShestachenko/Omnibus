@@ -21,7 +21,7 @@ public interface TripRepository extends JpaRepository<Trip, Long> {
     List<Trip> findAllByRouteIdAndDepartureDatetimeBetweenAndStatusAndReverse(
             Long routeId, OffsetDateTime start, OffsetDateTime end, TripStatus status, boolean reverse);
 
-    List<Trip> findByDriverUserId(Long driverId);
+    List<Trip> findByDriverId(Long driverId);
 
     @org.springframework.data.jpa.repository.Query("SELECT DISTINCT t FROM Trip t " +
            "LEFT JOIN FETCH t.route r " +
@@ -29,7 +29,6 @@ public interface TripRepository extends JpaRepository<Trip, Long> {
            "LEFT JOIN FETCH s.terminal term " +
            "LEFT JOIN FETCH t.bus b " +
            "LEFT JOIN FETCH t.driver d " +
-           "LEFT JOIN FETCH d.user u " +
            "JOIN r.stops s1 " +
            "JOIN r.stops s2 " +
            "WHERE t.departureDatetime >= :start " +

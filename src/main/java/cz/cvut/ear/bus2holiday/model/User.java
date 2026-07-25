@@ -2,23 +2,24 @@ package cz.cvut.ear.bus2holiday.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
-
 import jakarta.persistence.*;
 
 import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
-import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
+/**
+ * Root of the account hierarchy (JOINED-table inheritance). Every row lives in {@code "user"}
+ * plus exactly one leaf table ({@code passenger}/{@code driver}/{@code admin}/{@code super_admin}) —
+ * see the concrete subclasses for the role each one represents.
+ */
 @Entity
-@NamedQuery(name = "User.findByRole", query = "SELECT u FROM User u WHERE u.role = :role")
+@Inheritance(strategy = InheritanceType.JOINED)
 @Table(name = "\"user\"")
-public class User extends BaseEntity {
+public abstract class User extends BaseEntity {
 
     @Column(nullable = false, unique = true, length = 255)
     private String email;
@@ -45,11 +46,6 @@ public class User extends BaseEntity {
     @Column(name = "last_name", nullable = false, length = 100)
     private String lastName;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "role", nullable = false)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    private UserRole role = UserRole.user;
-
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -58,9 +54,11 @@ public class User extends BaseEntity {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    @JsonIgnore
-    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL)
-    private Driver driver;
+    @Column(name = "is_banned", nullable = false)
+    private boolean banned = false;
+
+    @Column(name = "banned_at")
+    private OffsetDateTime bannedAt;
 
     @JsonIgnore
     @OneToMany(mappedBy = "user")
@@ -70,8 +68,7 @@ public class User extends BaseEntity {
     @OneToMany(mappedBy = "user")
     private Set<Payment> payments = new HashSet<>();
 
-    // jpa contructor
-    public User() {}
+    protected User() {}
 
     public String getEmail() {
         return email;
@@ -137,14 +134,6 @@ public class User extends BaseEntity {
         this.lastName = lastName;
     }
 
-    public UserRole getRole() {
-        return role;
-    }
-
-    public void setRole(UserRole role) {
-        this.role = role;
-    }
-
     public OffsetDateTime getCreatedAt() {
         return createdAt;
     }
@@ -161,20 +150,26 @@ public class User extends BaseEntity {
         this.updatedAt = updatedAt;
     }
 
-    public Driver getDriver() {
-        return driver;
+    public boolean isBanned() {
+        return banned;
     }
 
-    public void setDriver(Driver driver) {
-        if (driver == null) {
-            if (this.driver != null) {
-                this.driver.setUser(null);
-            }
-        } else {
-            driver.setUser(this);
-        }
-        this.driver = driver;
+    public OffsetDateTime getBannedAt() {
+        return bannedAt;
     }
+
+    public void ban() {
+        this.banned = true;
+        this.bannedAt = OffsetDateTime.now();
+    }
+
+    public void unban() {
+        this.banned = false;
+        this.bannedAt = null;
+    }
+
+    /** Resolved via JVM polymorphism by each concrete subclass — no more null-checking relations. */
+    public abstract String getRoleName();
 
     public Set<Reservation> getReservations() {
         return reservations;

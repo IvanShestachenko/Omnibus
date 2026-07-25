@@ -5,9 +5,9 @@ import cz.cvut.ear.bus2holiday.dto.mapper.UserMapper;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.RegisterRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
-import cz.cvut.ear.bus2holiday.security.JwtTokenProvider;
+import cz.cvut.ear.bus2holiday.security.JwtIssuer;
 
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -23,19 +23,19 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JwtTokenProvider tokenProvider;
+    private final JwtIssuer jwtIssuer;
     private final UserMapper userMapper;
 
     public AuthService(
             AuthenticationManager authenticationManager,
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            JwtTokenProvider tokenProvider,
+            JwtIssuer jwtIssuer,
             UserMapper userMapper) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.tokenProvider = tokenProvider;
+        this.jwtIssuer = jwtIssuer;
         this.userMapper = userMapper;
     }
 
@@ -46,12 +46,12 @@ public class AuthService {
                                 request.email(), request.password()));
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
-        String jwt = tokenProvider.generateToken(authentication);
 
         User user =
                 userRepository
                         .findByEmail(request.email())
                         .orElseThrow(() -> new IllegalStateException("User not found after auth"));
+        String jwt = jwtIssuer.generateToken(authentication, user.getId());
         return new AuthResponse(jwt, userMapper.toResponse(user));
     }
 
@@ -61,7 +61,7 @@ public class AuthService {
             throw new IllegalArgumentException("Email already exists");
         }
 
-        User user = new User();
+        User user = new Passenger();
         user.setFirstName(request.firstName());
         user.setLastName(request.lastName());
         user.setEmail(request.email());
@@ -69,7 +69,6 @@ public class AuthService {
         // Save phone as null if blank to avoid violating unique constraint
         user.setPhone(request.phone() == null || request.phone().isBlank() ? null : request.phone());
         user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRole(UserRole.user);
 
         // Map country to currency if currency is not specified
         String currency = request.preferredCurrency();
@@ -103,7 +102,7 @@ public class AuthService {
                                 request.email(), request.password()));
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
-        String jwt = tokenProvider.generateToken(authentication);
+        String jwt = jwtIssuer.generateToken(authentication, user.getId());
 
         return new AuthResponse(jwt, userMapper.toResponse(user));
     }

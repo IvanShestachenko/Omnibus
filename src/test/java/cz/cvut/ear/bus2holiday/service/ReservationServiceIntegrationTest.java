@@ -8,7 +8,6 @@ import cz.cvut.ear.bus2holiday.dto.request.PassengerSeatRequest;
 import cz.cvut.ear.bus2holiday.dto.request.ReservationRequest;
 import cz.cvut.ear.bus2holiday.exception.SeatUnavailableException;
 import cz.cvut.ear.bus2holiday.model.*;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,12 +49,11 @@ public class ReservationServiceIntegrationTest extends TestContainerConfig {
 
     @BeforeEach
     void setUp() {
-        User u = new User();
+        User u = new Passenger();
         u.setEmail("test@user.com");
         u.setPasswordHash("hash");
         u.setFirstName("Test");
         u.setLastName("User");
-        u.setRole(UserRole.user);
         testUser = userRepo.save(u);
 
         Bus bus = new Bus();
@@ -67,16 +65,11 @@ public class ReservationServiceIntegrationTest extends TestContainerConfig {
         bus.setSeatLayout("{\"categories\":{\"PANORAMIC\":[\"1A\",\"1B\"]}}");
         busRepo.save(bus);
 
-        User du = new User();
-        du.setEmail("driver@test.com");
-        du.setPasswordHash("hash");
-        du.setFirstName("Test");
-        du.setLastName("Driver");
-        du.setRole(UserRole.driver);
-        User savedDu = userRepo.save(du);
-
         Driver driver = new Driver();
-        driver.setUser(savedDu);
+        driver.setEmail("driver@test.com");
+        driver.setPasswordHash("hash");
+        driver.setFirstName("Test");
+        driver.setLastName("Driver");
         driver.setLicenseNumber("DL-12345");
         driver.setLicenseExpiry(LocalDate.now().plusYears(5));
         driver.setAvailable(true);

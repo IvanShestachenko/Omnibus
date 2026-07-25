@@ -61,7 +61,7 @@ public class TripService {
     }
 
     public List<Trip> findByDriverId(Long driverId) {
-        return tripRepository.findByDriverUserId(driverId);
+        return tripRepository.findByDriverId(driverId);
     }
 
     @Transactional
@@ -408,7 +408,7 @@ public class TripService {
             });
 
             String driverName = trip.getDriver() != null
-                    ? trip.getDriver().getUser().getFirstName() + " " + trip.getDriver().getUser().getLastName()
+                    ? trip.getDriver().getFirstName() + " " + trip.getDriver().getLastName()
                     : null;
 
             BigDecimal segmentPrice = bestTStop.getBasePriceFromOrigin()

@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS admin (
+    "user_id" BIGINT PRIMARY KEY REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS super_admin (
+    "user_id" BIGINT PRIMARY KEY REFERENCES admin("user_id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO admin ("user_id", "created_at")
+SELECT "id", NOW() FROM "user" WHERE "role" = 'admin'
+ON CONFLICT ("user_id") DO NOTHING;
+
+ALTER TABLE "user" DROP COLUMN IF EXISTS "role";
+
+DROP TYPE IF EXISTS user_role;
