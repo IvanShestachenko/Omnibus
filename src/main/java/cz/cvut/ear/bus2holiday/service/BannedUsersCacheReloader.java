@@ -4,7 +4,6 @@ import com.github.benmanes.caffeine.cache.Cache;
 
 import cz.cvut.ear.bus2holiday.dao.UserRepository;
 
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
@@ -12,15 +11,16 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Periodically reconciles the local {@code bannedUsers} cache against the database, as a
- * safety net for missed real-time invalidation events (or a single-instance deployment with no
- * such events at all yet). Adds newly-banned IDs before evicting stale ones, so a banned ID is
- * never briefly absent from the cache during a reload.
+ * Reconciles the local {@code bannedUsers} cache against the database, as a safety net for missed
+ * real-time invalidation events (or a single-instance deployment with no such events at all yet).
+ * Adds newly-banned IDs before evicting stale ones, so a banned ID is never briefly absent from
+ * the cache during a reload. Scheduling is owned by {@link cz.cvut.ear.bus2holiday.config.CacheScheduler},
+ * which drives every {@link CacheReloader} on one shared 12h tick rather than each cache scheduling
+ * its own reload independently.
  */
 @Component
-public class BannedUsersCacheReloader {
+public class BannedUsersCacheReloader implements CacheReloader {
 
-    private static final long RELOAD_INTERVAL_MS = 12 * 60 * 60 * 1000L;
     private static final int LOOKBACK_DAYS = 2;
 
     private final Cache<Long, Boolean> bannedUsersCache;
@@ -31,7 +31,7 @@ public class BannedUsersCacheReloader {
         this.userRepository = userRepository;
     }
 
-    @Scheduled(fixedRate = RELOAD_INTERVAL_MS)
+    @Override
     public void reload() {
         OffsetDateTime since = OffsetDateTime.now().minusDays(LOOKBACK_DAYS);
         Set<Long> currentlyBanned = new HashSet<>(userRepository.findBannedUserIdsSince(since));
@@ -41,5 +41,10 @@ public class BannedUsersCacheReloader {
         bannedUsersCache.asMap().keySet().stream()
                 .filter(id -> !currentlyBanned.contains(id))
                 .forEach(bannedUsersCache::invalidate);
+    }
+
+    @Override
+    public String getCacheName() {
+        return "bannedUsers";
     }
 }
