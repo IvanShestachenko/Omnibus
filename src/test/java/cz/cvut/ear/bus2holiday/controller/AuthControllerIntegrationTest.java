@@ -12,6 +12,7 @@ import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.RegisterRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
 
 import org.junit.jupiter.api.Test;
@@ -63,7 +64,7 @@ public class AuthControllerIntegrationTest extends TestContainerConfig {
 
     @Test
     public void login_ShouldReturnToken_WhenCredentialsAreCorrect() throws Exception {
-        User user = new User();
+        User user = new Passenger();
         user.setFirstName("Jane");
         user.setLastName("Hoper");
         user.setEmail("jane@example.com");
@@ -90,7 +91,7 @@ public class AuthControllerIntegrationTest extends TestContainerConfig {
 
     @Test
     public void login_ShouldFail_WhenPasswordIsIncorrect() throws Exception {
-        User user = new User();
+        User user = new Passenger();
         user.setEmail("janehoper@example.com");
         user.setPasswordHash(passwordEncoder.encode("password123"));
         user.setFirstName("Jane");

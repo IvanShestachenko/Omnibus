@@ -12,6 +12,7 @@ import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
 import cz.cvut.ear.bus2holiday.model.Admin;
 import cz.cvut.ear.bus2holiday.model.Driver;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -48,27 +49,23 @@ public class DriverControllerIntegrationTest extends TestContainerConfig {
         driverRepo.deleteAll();
         userRepo.deleteAll();
 
-        User admin = new User();
+        User admin = new Admin();
         admin.setEmail("admin@test.com");
         admin.setPasswordHash(passwordEncoder.encode("admin123"));
         admin.setFirstName("Admin");
         admin.setLastName("User");
-        admin.setAdmin(new Admin());
         userRepo.save(admin);
 
-        driverUser = new User();
-        driverUser.setEmail("driver@test.com");
-        driverUser.setPasswordHash(passwordEncoder.encode("driver123"));
-        driverUser.setFirstName("John");
-        driverUser.setLastName("Driver");
-        driverUser = userRepo.save(driverUser);
-
         testDriver = new Driver();
-        driverUser.setDriver(testDriver);
+        testDriver.setEmail("driver@test.com");
+        testDriver.setPasswordHash(passwordEncoder.encode("driver123"));
+        testDriver.setFirstName("John");
+        testDriver.setLastName("Driver");
         testDriver.setLicenseNumber("DL-123456");
         testDriver.setLicenseExpiry(LocalDate.now().plusYears(2));
         testDriver.setAvailable(true);
         testDriver = driverRepo.save(testDriver);
+        driverUser = testDriver;
 
         adminToken = loginAndGetToken("admin@test.com", "admin123");
         driverToken = loginAndGetToken("driver@test.com", "driver123");
@@ -128,15 +125,11 @@ public class DriverControllerIntegrationTest extends TestContainerConfig {
 
     @Test
     void updateAvailability_ByOtherDriver_ShouldFail403() throws Exception {
-        User otherUser = new User();
-        otherUser.setEmail("other@test.com");
-        otherUser.setPasswordHash(passwordEncoder.encode("other123"));
-        otherUser.setFirstName("Other");
-        otherUser.setLastName("Driver");
-        otherUser = userRepo.save(otherUser);
-
         Driver otherDriver = new Driver();
-        otherUser.setDriver(otherDriver);
+        otherDriver.setEmail("other@test.com");
+        otherDriver.setPasswordHash(passwordEncoder.encode("other123"));
+        otherDriver.setFirstName("Other");
+        otherDriver.setLastName("Driver");
         otherDriver.setLicenseNumber("DL-999999");
         otherDriver.setLicenseExpiry(LocalDate.now().plusYears(1));
         driverRepo.save(otherDriver);
@@ -149,5 +142,40 @@ public class DriverControllerIntegrationTest extends TestContainerConfig {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("false"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void createDriver_ForExistingPassenger_ShouldPromoteInPlace() throws Exception {
+        // Regression test for the JOINED-inheritance conversion: promoting an existing Passenger
+        // requires DriverService to swap the passenger/driver leaf-table rows via native SQL,
+        // since JPA has no supported way to change an entity's mapped subtype in place.
+        Passenger passenger = new Passenger();
+        passenger.setEmail("promotable@test.com");
+        passenger.setPasswordHash(passwordEncoder.encode("promote123"));
+        passenger.setFirstName("Soon");
+        passenger.setLastName("Driver");
+        passenger = userRepo.save(passenger);
+
+        Driver promotionRequest = new Driver();
+        promotionRequest.setId(passenger.getId());
+        promotionRequest.setLicenseNumber("DL-PROMOTED");
+        promotionRequest.setLicenseExpiry(LocalDate.now().plusYears(3));
+
+        mockMvc.perform(
+                        post("/api/drivers")
+                                .header("Authorization", adminToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(promotionRequest)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.licenseNumber").value("DL-PROMOTED"))
+                .andExpect(jsonPath("$.firstName").value("Soon"));
+
+        org.junit.jupiter.api.Assertions.assertTrue(driverRepo.findById(passenger.getId()).isPresent());
+
+        String promotedToken = loginAndGetToken("promotable@test.com", "promote123");
+        mockMvc.perform(
+                        get("/api/drivers/" + passenger.getId())
+                                .header("Authorization", promotedToken))
+                .andExpect(status().isOk());
     }
 }

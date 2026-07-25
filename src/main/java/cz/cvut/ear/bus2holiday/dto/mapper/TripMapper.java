@@ -25,9 +25,9 @@ public class TripMapper {
     public TripResponse toResponse(Trip trip, Long fromTerminalId, String fromCity, Long toTerminalId, String toCity) {
         String driverName =
                 trip.getDriver() != null
-                        ? trip.getDriver().getUser().getFirstName()
+                        ? trip.getDriver().getFirstName()
                                 + " "
-                                + trip.getDriver().getUser().getLastName()
+                                + trip.getDriver().getLastName()
                         : null;
 
         java.math.BigDecimal defaultPrice = java.math.BigDecimal.ZERO;

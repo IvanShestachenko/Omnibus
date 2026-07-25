@@ -101,15 +101,11 @@ public class NamedQueriesTest extends TestContainerConfig {
         bus.setSeatLayout("{}");
         busRepository.save(bus);
 
-        User du = new User();
-        du.setEmail("driver.queries@test.com");
-        du.setPasswordHash("hash");
-        du.setFirstName("Driver");
-        du.setLastName("Queries");
-        User savedDu = userRepository.save(du);
-
         Driver driver = new Driver();
-        driver.setUser(savedDu);
+        driver.setEmail("driver.queries@test.com");
+        driver.setPasswordHash("hash");
+        driver.setFirstName("Driver");
+        driver.setLastName("Queries");
         driver.setLicenseNumber("DL-queries");
         driver.setLicenseExpiry(LocalDate.now().plusYears(5));
         driver.setAvailable(true);
@@ -140,5 +136,43 @@ public class NamedQueriesTest extends TestContainerConfig {
 
         assertEquals(1, result.size());
         assertEquals(trip1.getId(), result.get(0).getId());
+    }
+
+    @Test
+    public void findBannedUserIdsSince_ShouldResolveAcrossConcreteSubtypes() {
+        // User is now an abstract JOINED-inheritance root — this locks down that JPQL against it
+        // (banned/bannedAt live on the abstract class) still resolves correctly no matter which
+        // concrete leaf table (passenger vs driver) the row actually lives in.
+        Passenger bannedPassenger = new Passenger();
+        bannedPassenger.setEmail("banned.passenger@test.com");
+        bannedPassenger.setPasswordHash("hash");
+        bannedPassenger.setFirstName("Banned");
+        bannedPassenger.setLastName("Passenger");
+        bannedPassenger.ban();
+        userRepository.save(bannedPassenger);
+
+        Driver bannedDriver = new Driver();
+        bannedDriver.setEmail("banned.driver@test.com");
+        bannedDriver.setPasswordHash("hash");
+        bannedDriver.setFirstName("Banned");
+        bannedDriver.setLastName("Driver");
+        bannedDriver.setLicenseNumber("DL-banned");
+        bannedDriver.setLicenseExpiry(LocalDate.now().plusYears(1));
+        bannedDriver.ban();
+        driverRepository.save(bannedDriver);
+
+        Passenger notBanned = new Passenger();
+        notBanned.setEmail("not.banned@test.com");
+        notBanned.setPasswordHash("hash");
+        notBanned.setFirstName("Not");
+        notBanned.setLastName("Banned");
+        userRepository.save(notBanned);
+
+        List<Long> bannedIds =
+                userRepository.findBannedUserIdsSince(OffsetDateTime.now(ZoneOffset.UTC).minusDays(2));
+
+        assertTrue(bannedIds.contains(bannedPassenger.getId()));
+        assertTrue(bannedIds.contains(bannedDriver.getId()));
+        assertTrue(!bannedIds.contains(notBanned.getId()));
     }
 }

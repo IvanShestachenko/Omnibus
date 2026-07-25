@@ -13,6 +13,7 @@ import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.UpdateUserRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
 import cz.cvut.ear.bus2holiday.model.Admin;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.SuperAdmin;
 import cz.cvut.ear.bus2holiday.model.User;
 
@@ -48,37 +49,32 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
     void setUp() throws Exception {
         userRepo.deleteAll();
 
-        testUser = new User();
+        testUser = new Passenger();
         testUser.setEmail("user@test.com");
         testUser.setPasswordHash(passwordEncoder.encode("password123"));
         testUser.setFirstName("Regular");
         testUser.setLastName("User");
         testUser = userRepo.save(testUser);
 
-        adminUser = new User();
+        adminUser = new Admin();
         adminUser.setEmail("admin@test.com");
         adminUser.setPasswordHash(passwordEncoder.encode("admin123"));
         adminUser.setFirstName("Admin");
         adminUser.setLastName("User");
-        adminUser.setAdmin(new Admin());
         adminUser = userRepo.save(adminUser);
 
-        otherAdminUser = new User();
+        otherAdminUser = new Admin();
         otherAdminUser.setEmail("otheradmin@test.com");
         otherAdminUser.setPasswordHash(passwordEncoder.encode("other123"));
         otherAdminUser.setFirstName("Other");
         otherAdminUser.setLastName("Admin");
-        otherAdminUser.setAdmin(new Admin());
         otherAdminUser = userRepo.save(otherAdminUser);
 
-        User superAdminUser = new User();
+        User superAdminUser = new SuperAdmin();
         superAdminUser.setEmail("superadmin@test.com");
         superAdminUser.setPasswordHash(passwordEncoder.encode("super123"));
         superAdminUser.setFirstName("Super");
         superAdminUser.setLastName("Admin");
-        Admin superAdminRole = new Admin();
-        superAdminRole.setSuperAdmin(new SuperAdmin());
-        superAdminUser.setAdmin(superAdminRole);
         userRepo.save(superAdminUser);
 
         userToken = loginAndGetToken("user@test.com", "password123");
@@ -161,6 +157,23 @@ public class UserControllerIntegrationTest extends TestContainerConfig {
                                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.firstName").value("AdminEdited"));
+    }
+
+    @Test
+    void updateOtherUser_AsSuperAdmin_ShouldSucceed() throws Exception {
+        // Regression test: SecurityUtils.hasRole("ROLE_ADMIN") used to compare the JWT's literal
+        // authority string, so a super-admin (whose token only ever carries ROLE_SUPER_ADMIN) was
+        // wrongly denied here even though @PreAuthorize("hasRole('ROLE_ADMIN')") elsewhere already
+        // let them through via the RoleHierarchy.
+        UpdateUserRequest request = new UpdateUserRequest("SuperEdited", null, null, null, null, null);
+
+        mockMvc.perform(
+                        put("/api/users/" + testUser.getId())
+                                .header("Authorization", superAdminToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstName").value("SuperEdited"));
     }
 
     @Test

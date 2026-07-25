@@ -45,7 +45,7 @@ public class AdminService {
     }
 
     private void requireAuthorityOver(User target, boolean callerIsSuperAdmin, String action) {
-        if (!"user".equals(target.getRoleName()) && !callerIsSuperAdmin) {
+        if (!"passenger".equals(target.getRoleName()) && !callerIsSuperAdmin) {
             throw new ForbiddenException(action + " a driver or admin account requires SUPER_ADMIN");
         }
     }

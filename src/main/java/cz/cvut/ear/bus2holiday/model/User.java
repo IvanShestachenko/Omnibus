@@ -11,9 +11,15 @@ import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
+/**
+ * Root of the account hierarchy (JOINED-table inheritance). Every row lives in {@code "user"}
+ * plus exactly one leaf table ({@code passenger}/{@code driver}/{@code admin}/{@code super_admin}) —
+ * see the concrete subclasses for the role each one represents.
+ */
 @Entity
+@Inheritance(strategy = InheritanceType.JOINED)
 @Table(name = "\"user\"")
-public class User extends BaseEntity {
+public abstract class User extends BaseEntity {
 
     @Column(nullable = false, unique = true, length = 255)
     private String email;
@@ -55,14 +61,6 @@ public class User extends BaseEntity {
     private OffsetDateTime bannedAt;
 
     @JsonIgnore
-    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL)
-    private Driver driver;
-
-    @JsonIgnore
-    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL)
-    private Admin admin;
-
-    @JsonIgnore
     @OneToMany(mappedBy = "user")
     private Set<Reservation> reservations = new HashSet<>();
 
@@ -70,8 +68,7 @@ public class User extends BaseEntity {
     @OneToMany(mappedBy = "user")
     private Set<Payment> payments = new HashSet<>();
 
-    // jpa contructor
-    public User() {}
+    protected User() {}
 
     public String getEmail() {
         return email;
@@ -171,49 +168,8 @@ public class User extends BaseEntity {
         this.bannedAt = null;
     }
 
-    public Driver getDriver() {
-        return driver;
-    }
-
-    public void setDriver(Driver driver) {
-        if (driver == null) {
-            if (this.driver != null) {
-                this.driver.setUser(null);
-            }
-        } else {
-            driver.setUser(this);
-        }
-        this.driver = driver;
-    }
-
-    public Admin getAdmin() {
-        return admin;
-    }
-
-    public void setAdmin(Admin admin) {
-        if (admin == null) {
-            if (this.admin != null) {
-                this.admin.setUser(null);
-            }
-        } else {
-            admin.setUser(this);
-        }
-        this.admin = admin;
-    }
-
-    /**
-     * Derives the role from composed relations at runtime instead of a stored enum, so promotion
-     * (e.g. admin to super-admin) is an insert/delete rather than an update of this row.
-     */
-    public String getRoleName() {
-        if (admin != null) {
-            return admin.getSuperAdmin() != null ? "super_admin" : "admin";
-        }
-        if (driver != null) {
-            return "driver";
-        }
-        return "user";
-    }
+    /** Resolved via JVM polymorphism by each concrete subclass — no more null-checking relations. */
+    public abstract String getRoleName();
 
     public Set<Reservation> getReservations() {
         return reservations;

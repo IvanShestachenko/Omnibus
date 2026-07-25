@@ -4,10 +4,13 @@ import cz.cvut.ear.bus2holiday.dao.DriverRepository;
 import cz.cvut.ear.bus2holiday.dao.TripRepository;
 import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.model.Driver;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.Trip;
 import cz.cvut.ear.bus2holiday.model.User;
 
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.PersistenceContext;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +23,8 @@ public class DriverService {
     private final DriverRepository driverRepository;
     private final UserRepository userRepository;
     private final TripRepository tripRepository;
+
+    @PersistenceContext private EntityManager entityManager;
 
     public DriverService(
             DriverRepository driverRepository,
@@ -42,17 +47,50 @@ public class DriverService {
                 .orElseThrow(() -> new EntityNotFoundException("Driver not found with id: " + id));
     }
 
+    /**
+     * Creates a brand-new driver account (no id in the request body), or promotes an existing
+     * passenger to driver (id present). JOINED inheritance handles the brand-new case for free
+     * (Hibernate inserts into {@code user} then {@code driver} in one {@code save}), but promoting
+     * an existing row requires moving it out of the {@code passenger} leaf table by hand — JPA has
+     * no supported way to change an entity's mapped subtype in place, and the id is IDENTITY-generated
+     * so it can't be re-persisted through the normal entity APIs.
+     */
     @Transactional
-    public Driver create(Driver driver) {
-        if (driver.getUser() != null && driver.getUser().getId() != null) {
-            User user =
-                    userRepository
-                            .findById(driver.getUser().getId())
-                            .orElseThrow(() -> new EntityNotFoundException("User not found"));
-            driver.setUser(user);
-            driver.setUserId(user.getId());
+    public Driver create(Driver driverData) {
+        Long userId = driverData.getId();
+        if (userId == null) {
+            return driverRepository.save(driverData);
         }
-        return driverRepository.save(driver);
+        return promoteToDriver(userId, driverData);
+    }
+
+    private Driver promoteToDriver(Long userId, Driver driverData) {
+        User existing =
+                userRepository
+                        .findById(userId)
+                        .orElseThrow(
+                                () -> new EntityNotFoundException("User not found with id: " + userId));
+        if (!(existing instanceof Passenger)) {
+            throw new IllegalStateException(
+                    "Cannot promote user " + userId + " to driver: already a " + existing.getRoleName());
+        }
+
+        entityManager
+                .createNativeQuery("DELETE FROM passenger WHERE user_id = ?1")
+                .setParameter(1, userId)
+                .executeUpdate();
+        entityManager
+                .createNativeQuery(
+                        "INSERT INTO driver(user_id, license_number, license_expiry, is_available) "
+                                + "VALUES (?1, ?2, ?3, true)")
+                .setParameter(1, userId)
+                .setParameter(2, driverData.getLicenseNumber())
+                .setParameter(3, driverData.getLicenseExpiry())
+                .executeUpdate();
+
+        // Drop the stale Passenger held in the persistence context so the next load resolves to Driver.
+        entityManager.clear();
+        return findById(userId);
     }
 
     @Transactional
@@ -73,6 +111,6 @@ public class DriverService {
 
     @Transactional(readOnly = true)
     public List<Trip> getTrips(Long driverId) {
-        return tripRepository.findByDriverUserId(driverId);
+        return tripRepository.findByDriverId(driverId);
     }
 }

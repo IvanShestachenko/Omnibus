@@ -58,22 +58,18 @@ public class RouteControllerIntegrationTest extends TestContainerConfig {
         terminalRepo.deleteAll();
         userRepo.deleteAll();
 
-        User admin = new User();
+        User admin = new Admin();
         admin.setEmail("admin@test.com");
         admin.setPasswordHash(passwordEncoder.encode("admin123"));
         admin.setFirstName("Admin");
         admin.setLastName("User");
-        admin.setAdmin(new Admin());
         userRepo.save(admin);
 
-        User superAdminUser = new User();
+        User superAdminUser = new SuperAdmin();
         superAdminUser.setEmail("superadmin@test.com");
         superAdminUser.setPasswordHash(passwordEncoder.encode("super123"));
         superAdminUser.setFirstName("Super");
         superAdminUser.setLastName("Admin");
-        Admin superAdminRole = new Admin();
-        superAdminRole.setSuperAdmin(new SuperAdmin());
-        superAdminUser.setAdmin(superAdminRole);
         userRepo.save(superAdminUser);
 
         adminToken = loginAndGetToken("admin@test.com", "admin123");

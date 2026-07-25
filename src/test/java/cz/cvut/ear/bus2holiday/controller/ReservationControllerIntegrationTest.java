@@ -61,7 +61,7 @@ public class ReservationControllerIntegrationTest extends TestContainerConfig {
     @BeforeEach
     void setUp() throws Exception {
 
-        testUser = new User();
+        testUser = new Passenger();
         testUser.setEmail("traveler@test.com");
         testUser.setPasswordHash(passwordEncoder.encode("password123"));
         testUser.setFirstName("John");
@@ -93,15 +93,11 @@ public class ReservationControllerIntegrationTest extends TestContainerConfig {
         bus.setSeatLayout("{\"categories\":{\"PANORAMIC\":[\"1A\",\"1B\"]}}");
         busRepo.save(bus);
 
-        User du = new User();
-        du.setEmail("driver@test.com");
-        du.setPasswordHash(passwordEncoder.encode("password123"));
-        du.setFirstName("Driver");
-        du.setLastName("Test");
-        User savedDu = userRepo.save(du);
-
         Driver driver = new Driver();
-        driver.setUser(savedDu);
+        driver.setEmail("driver@test.com");
+        driver.setPasswordHash(passwordEncoder.encode("password123"));
+        driver.setFirstName("Driver");
+        driver.setLastName("Test");
         driver.setLicenseNumber("DL-12345");
         driver.setLicenseExpiry(LocalDate.now().plusYears(5));
         driver.setAvailable(true);

@@ -5,6 +5,7 @@ import cz.cvut.ear.bus2holiday.dto.mapper.UserMapper;
 import cz.cvut.ear.bus2holiday.dto.request.LoginRequest;
 import cz.cvut.ear.bus2holiday.dto.request.RegisterRequest;
 import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
 import cz.cvut.ear.bus2holiday.security.JwtIssuer;
 
@@ -60,7 +61,7 @@ public class AuthService {
             throw new IllegalArgumentException("Email already exists");
         }
 
-        User user = new User();
+        User user = new Passenger();
         user.setFirstName(request.firstName());
         user.setLastName(request.lastName());
         user.setEmail(request.email());

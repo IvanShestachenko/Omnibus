@@ -6,6 +6,7 @@ import cz.cvut.ear.bus2holiday.dao.RouteRepository;
 import cz.cvut.ear.bus2holiday.dao.TripRepository;
 import cz.cvut.ear.bus2holiday.model.Bus;
 import cz.cvut.ear.bus2holiday.model.Driver;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.Route;
 import cz.cvut.ear.bus2holiday.model.Trip;
 import cz.cvut.ear.bus2holiday.model.User;
@@ -110,6 +111,15 @@ public class DatabaseSeeder implements CommandLineRunner {
                     return usersToSave.size();
                 }
             });
+
+            // JOINED inheritance requires every "user" row to have a matching leaf-table row
+            // (Passenger/Driver/Admin/...), or Hibernate can't resolve it to a concrete type.
+            jdbcTemplate.update(
+                    "INSERT INTO passenger (user_id) "
+                            + "SELECT id FROM \"user\" u WHERE "
+                            + "NOT EXISTS (SELECT 1 FROM driver d WHERE d.user_id = u.id) AND "
+                            + "NOT EXISTS (SELECT 1 FROM admin a WHERE a.user_id = u.id) "
+                            + "ON CONFLICT (user_id) DO NOTHING");
         }
 
         // Fetch user pool ("regular" user = has no driver/admin row)
@@ -118,7 +128,7 @@ public class DatabaseSeeder implements CommandLineRunner {
                         + "NOT EXISTS (SELECT 1 FROM driver d WHERE d.user_id = u.id) AND "
                         + "NOT EXISTS (SELECT 1 FROM admin a WHERE a.user_id = u.id)",
                 (rs, rowNum) -> {
-            User u = new User();
+            User u = new Passenger();
             u.setId(rs.getLong("id"));
             u.setFirstName(rs.getString("first_name"));
             u.setLastName(rs.getString("last_name"));
@@ -184,7 +194,7 @@ public class DatabaseSeeder implements CommandLineRunner {
                     tripsToSave.add(new TempTripDto(
                             route.getId(),
                             bus.getId(),
-                            driver.getUserId(),
+                            driver.getId(),
                             priceKoefficient,
                             isReverse,
                             depDateTime,

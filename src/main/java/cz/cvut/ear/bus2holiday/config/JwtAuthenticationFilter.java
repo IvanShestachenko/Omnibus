@@ -2,6 +2,7 @@ package cz.cvut.ear.bus2holiday.config;
 
 import com.github.benmanes.caffeine.cache.Cache;
 
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
 import cz.cvut.ear.bus2holiday.security.JwtVerifier;
 import cz.cvut.ear.bus2holiday.security.model.UserDetails;
@@ -60,7 +61,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Long userId = claims.get("userId", Long.class);
 
                 if (bannedUsersCache.getIfPresent(userId) == null) {
-                    User principal = new User();
+                    // Detached stub, never persisted — concrete subtype is irrelevant since the
+                    // authenticated roles come from the JWT's "roles" claim, not getRoleName().
+                    User principal = new Passenger();
                     principal.setId(userId);
                     principal.setEmail(claims.getSubject());
 
