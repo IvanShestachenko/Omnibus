@@ -95,7 +95,9 @@ public class SecurityConfig {
                         sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
                         auth ->
-                                auth.requestMatchers("/api/auth/**")
+                                auth.requestMatchers("/actuator/health/**")
+                                        .permitAll()
+                                        .requestMatchers("/api/auth/**")
                                         .permitAll()
                                         .requestMatchers("/api/trips/search")
                                         .permitAll()
