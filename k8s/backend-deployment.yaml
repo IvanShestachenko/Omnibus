@@ -20,6 +20,7 @@ spec:
           # ${CI_REGISTRY_IMAGE} is substituted by CI (envsubst); the exact tag
           # is then pinned by `kubectl set image` right after apply.
           image: ${CI_REGISTRY_IMAGE}:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8080
           envFrom:
