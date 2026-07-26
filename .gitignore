@@ -38,3 +38,7 @@ src/main/resources/data.sql
 *.pem
 *.pem.b64
 jwt-*-prod*
+
+### GitLab Runner - config.toml carries a persistent auth token, must never land in repo ###
+config.toml
+.runner_system_id

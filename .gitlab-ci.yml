@@ -89,5 +89,7 @@ deploy-k3s:
     - kubectl apply -f k8s/ingress.yaml
     - kubectl set image deployment/backend backend=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA -n omnibus
     - kubectl rollout status deployment/backend -n omnibus --timeout=180s
+  tags:
+    - k3d-local
   only:
     - main
