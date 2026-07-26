@@ -77,8 +77,10 @@ deploy-k3s:
         exit 1
       fi
     - echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+    - export KUBECONFIG=$HOME/.kube/config
     - 'echo "Decoded kubeconfig size: $(wc -c < ~/.kube/config) bytes"'
-    - kubectl config view --kubeconfig ~/.kube/config -o jsonpath='{.clusters[0].cluster.server}'
+    - kubectl config view -o jsonpath='{.clusters[0].cluster.server}'
+    - kubectl config current-context
     - export CI_REGISTRY_IMAGE
     - export DB_USER
     - export DB_PASSWORD
