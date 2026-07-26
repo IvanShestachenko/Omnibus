@@ -68,7 +68,17 @@ deploy-k3s:
     - apk add --no-cache gettext
   script:
     - mkdir -p ~/.kube
+    - |
+      if [ -z "$KUBE_CONFIG" ]; then
+        echo "FATAL: KUBE_CONFIG is empty in this job's environment."
+        echo "Check: variable Type must be 'Variable' (not 'File'), and if"
+        echo "it's marked Protected, this pipeline's ref must count as protected"
+        echo "(MR pipelines often don't) - try un-protecting it as a test."
+        exit 1
+      fi
     - echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+    - echo "Decoded kubeconfig size: $(wc -c < ~/.kube/config) bytes"
+    - kubectl config view --kubeconfig ~/.kube/config -o jsonpath='{.clusters[0].cluster.server}'
     - export CI_REGISTRY_IMAGE
     - export DB_USER
     - export DB_PASSWORD
