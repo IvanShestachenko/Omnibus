@@ -30,15 +30,24 @@ public class CacheScheduler {
     @Scheduled(fixedRate = RELOAD_INTERVAL_MS)
     public void reloadAllCaches() {
         LOG.info("Starting scheduled full reload for all application caches...");
+        int failedReloads = 0;
         for (CacheReloader reloader : cacheReloaders) {
             try {
                 LOG.info("Reloading cache: {}", reloader.getCacheName());
                 reloader.reload();
             } catch (Exception e) {
+                failedReloads++;
                 LOG.error("Failed to reload cache: {}", reloader.getCacheName(), e);
                 // Continue so one cache's failure doesn't block the others' reload.
             }
         }
-        LOG.info("All caches successfully reloaded.");
+        if (failedReloads == 0) {
+            LOG.info("All {} application caches successfully reloaded.", cacheReloaders.size());
+        } else {
+            LOG.warn(
+                    "Cache reload completed with {} failure(s) out of {} cache(s).",
+                    failedReloads,
+                    cacheReloaders.size());
+        }
     }
 }

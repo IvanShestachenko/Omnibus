@@ -1,23 +1,19 @@
-# No purchased domain for this project — using nip.io, a free wildcard DNS
-# that resolves <anything>.<ip-with-dashes>.nip.io straight to <ip> with zero
-# registration. Replace 203-0-113-10 below with the k3s VM's real public IP
-# (dashes, not dots) before applying; cert-manager/Let's Encrypt then works
-# exactly as if it were a real domain, since nip.io actually resolves to that IP.
+# Template rendered by GitLab CI. INGRESS_HOST must already resolve to the cluster ingress IP.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: backend-ingress
   namespace: omnibus
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
+    cert-manager.io/cluster-issuer: ${TLS_CLUSTER_ISSUER}
 spec:
   ingressClassName: traefik
   tls:
     - hosts:
-        - api.203-0-113-10.nip.io
+        - ${INGRESS_HOST}
       secretName: backend-tls
   rules:
-    - host: api.203-0-113-10.nip.io
+    - host: ${INGRESS_HOST}
       http:
         paths:
           - path: /
@@ -26,4 +22,4 @@ spec:
               service:
                 name: backend
                 port:
-                  number: 8080
+                  name: http

@@ -1,29 +1,76 @@
-version: "3.9"
 services:
   app:
-    build: .
+    build:
+      context: .
+    restart: unless-stopped
+    init: true
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
-      - postgres
+      key-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     environment:
-      SERVER_PORT: 8080
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/appdb
-      SPRING_DATASOURCE_USERNAME: app
-      SPRING_DATASOURCE_PASSWORD: app
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      PORT: "8080"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      JWT_PRIVATE_KEY: file:/run/secrets/jwt/private.pem
+      JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+    volumes:
+      - jwt_keys:/run/secrets/jwt:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  key-init:
+    image: alpine:3.21
+    restart: "no"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        cp /input/private.pem /output/private.pem
+        cp /input/public.pem /output/public.pem
+        chown 10001:10001 /output/private.pem /output/public.pem
+        chmod 0400 /output/private.pem
+        chmod 0440 /output/public.pem
+    volumes:
+      - ${JWT_PRIVATE_KEY_FILE:?Set JWT_PRIVATE_KEY_FILE to an external PEM path}:/input/private.pem:ro
+      - ${JWT_PUBLIC_KEY_FILE:?Set JWT_PUBLIC_KEY_FILE to an external PEM path}:/input/public.pem:ro
+      - jwt_keys:/output
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
 
   postgres:
-    image: postgres:15
-    restart: always
+    image: postgres:15-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: appdb
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
 
 volumes:
   postgres_data:
+  jwt_keys:
