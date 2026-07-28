@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { Card, Button } from '../components/common';
 import { useCurrency } from '../context/CurrencyContext';
 import { reservationsApi, type ReservationResponse } from '../api/reservations';
@@ -186,7 +187,7 @@ export const ReservationsPage: React.FC = () => {
 
   // Filter reservations based on active tab:
   // - 'upcoming': ONLY confirmed future trips (no cancelled, no pending, no past)
-  // - 'all': confirmed trips (both future and past), fully EXCLUDING cancelled and pending trips
+  // - 'all': every reservation status, including expired/cancelled history and pending holds
   const filteredReservations = reservations.filter(r => {
     const status = r.status.toUpperCase();
     const isConfirmed = status === 'CONFIRMED' || status === 'PAID';
@@ -195,7 +196,7 @@ export const ReservationsPage: React.FC = () => {
     if (filter === 'upcoming') {
       return isConfirmed && isFuture;
     } else {
-      return isConfirmed; // 'all' filter shows only confirmed trips
+      return true;
     }
   });
 
@@ -292,10 +293,7 @@ export const ReservationsPage: React.FC = () => {
                       >
                         All
                         <span className="switcher-badge">
-                          {reservations.filter(r => {
-                            const status = r.status.toUpperCase();
-                            return status === 'CONFIRMED' || status === 'PAID';
-                          }).length}
+                          {reservations.length}
                         </span>
                       </button>
                     </div>
@@ -344,6 +342,9 @@ export const ReservationsPage: React.FC = () => {
                       const displayStatus = getDisplayStatus(reservation);
                       const isCancelled = displayStatus === 'CANCELLED';
                       const isUpcoming = displayStatus === 'UPCOMING';
+                      const canCancel = isUpcoming || displayStatus === 'PENDING';
+                      const canShowTicket =
+                        displayStatus === 'UPCOMING' || displayStatus === 'COMPLETED';
                       
                       return (
                         <Card 
@@ -399,7 +400,7 @@ export const ReservationsPage: React.FC = () => {
                             {!isCancelled && (
                               <>
                                 {/* Cancel button only visible for UPCOMING status */}
-                                {isUpcoming && (
+                                {canCancel && (
                                   <Button
                                     variant="outline"
                                     onClick={() => handleOpenCancelModal(reservation)}
@@ -408,12 +409,14 @@ export const ReservationsPage: React.FC = () => {
                                     Cancel
                                   </Button>
                                 )}
-                                <Button
-                                  variant="primary"
-                                  onClick={() => handleShowTicket(reservation)}
-                                >
-                                  Show Ticket
-                                </Button>
+                                {canShowTicket && (
+                                  <Button
+                                    variant="primary"
+                                    onClick={() => handleShowTicket(reservation)}
+                                  >
+                                    Show Ticket
+                                  </Button>
+                                )}
                               </>
                             )}
                             {isCancelled && (
@@ -512,9 +515,9 @@ export const ReservationsPage: React.FC = () => {
               <div className="ticket-section-title">PASSENGERS & SEATS</div>
               <div className="ticket-passengers-list">
                 {selectedReservation.passengers.map((passenger, i) => {
-                  const qrData = `${selectedReservation.bookingReference}-${passenger.firstName}-${passenger.lastName}-${passenger.seatNumber || 'NS'}`;
+                  const qrData = `omnibus:boarding:${selectedReservation.bookingReference}:${passenger.seatNumber}`;
                   return (
-                    <div key={i} className="ticket-passenger-card vertical">
+                    <div key={passenger.seatNumber || i} className="ticket-passenger-card vertical">
                       <div className="ticket-passenger-details">
                         <div className="ticket-passenger-name">
                           {passenger.firstName} {passenger.lastName}
@@ -524,9 +527,12 @@ export const ReservationsPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="ticket-qr-container large">
-                        <img 
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrData)}`} 
-                          alt="Passenger QR Code" 
+                        <QRCodeSVG
+                          value={qrData}
+                          size={220}
+                          level="M"
+                          marginSize={1}
+                          title="Passenger boarding QR code"
                           className="ticket-qr-image"
                         />
                       </div>
@@ -546,8 +552,7 @@ export const ReservationsPage: React.FC = () => {
               const standardSeats = allSeats.filter(seat => !isSeatPanoramic(seat, selectedReservation.trip.seatLayout));
               const panoramicSurchargePerSeat = getPanoramicSurcharge(selectedReservation);
               const surchargesTotal = panoramicSeats.length * panoramicSurchargePerSeat;
-              const serviceFee = 0.5;
-              const baseTicketTotal = Math.max(0, selectedReservation.totalAmount - serviceFee - surchargesTotal);
+              const baseTicketTotal = Math.max(0, selectedReservation.totalAmount - surchargesTotal);
 
               return (
                 <div className="ticket-receipt-section">
@@ -578,12 +583,6 @@ export const ReservationsPage: React.FC = () => {
                         <span>+{formatPrice(surchargesTotal)}</span>
                       </div>
                     )}
-
-                    {/* Service Fee */}
-                    <div className="ticket-receipt-row">
-                      <span>Service Fee</span>
-                      <span>{formatPrice(serviceFee)}</span>
-                    </div>
 
                     <div className="ticket-receipt-row total">
                       <span>Total Paid</span>
