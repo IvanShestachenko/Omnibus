@@ -20,17 +20,24 @@ const conversionRates: Record<CurrencyType, number> = {
   GBP: 0.85,
 };
 
+const isSupportedCurrency = (value: unknown): value is CurrencyType =>
+  typeof value === 'string' &&
+  Object.prototype.hasOwnProperty.call(conversionRates, value);
+
+const normalizeCurrency = (value: unknown): CurrencyType =>
+  isSupportedCurrency(value) ? value : 'EUR';
+
 export const CurrencyProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { user, isAuthenticated, updateUser } = useAuth();
   
   const [currency, setCurrencyState] = useState<CurrencyType>(() => {
     const saved = localStorage.getItem('preferred_currency');
-    return (saved as CurrencyType) || 'EUR';
+    return normalizeCurrency(saved);
   });
 
   useEffect(() => {
     if (user && user.preferredCurrency && user.preferredCurrency !== currency) {
-      const preferred = user.preferredCurrency as CurrencyType;
+      const preferred = normalizeCurrency(user.preferredCurrency);
       setTimeout(() => {
         setCurrencyState(preferred);
       }, 0);
