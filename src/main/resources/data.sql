@@ -1,6 +1,8 @@
 -- TERMINALS
 -- TERMINALS
-INSERT INTO terminal (name, city, country, street, building_number, postcode, latitude, longitude, is_main, created_at) VALUES
+WITH terminal_seed (
+    name, city, country, street, building_number, postcode, latitude, longitude, is_main, created_at
+) AS (VALUES
     ('Prague Main Station', 'Prague', 'Czech Republic', 'Wilsonova', '300/8', '11000', 50.0833, 14.4333, true, NOW()),
     ('Prague Florenc', 'Prague', 'Czech Republic', 'Pod výtopnou', '13/10', '18600', 50.0895, 14.4402, false, NOW()),
     ('Prague Na Knížecí', 'Prague', 'Czech Republic', 'Nádražní', '25', '15000', 50.0682, 14.4053, false, NOW()),
@@ -165,10 +167,30 @@ INSERT INTO terminal (name, city, country, street, building_number, postcode, la
     ('Lviv Central Bus Station', 'Lviv', 'Ukraine', 'Stryiska St', '109', '79031', 49.7850, 24.0150, true, NOW()),
     ('Lviv Railway Station Bus Stop', 'Lviv', 'Ukraine', 'Dvirtseva Square', '1', '79018', 49.8397, 23.9944, false, NOW()),
     ('Kharkiv Central Bus Station', 'Kharkiv', 'Ukraine', 'Gagarin Ave', '22', '61001', 49.9808, 36.2442, true, NOW())
-ON CONFLICT DO NOTHING;
+)
+INSERT INTO terminal (
+    name, city, country, street, building_number, postcode, latitude, longitude, is_main, created_at
+)
+SELECT
+    seed.name, seed.city, seed.country, seed.street, seed.building_number, seed.postcode,
+    seed.latitude, seed.longitude, seed.is_main, seed.created_at
+FROM terminal_seed seed
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM terminal existing
+    WHERE existing.name = seed.name
+      AND existing.city = seed.city
+      AND existing.country = seed.country
+      AND existing.street = seed.street
+      AND existing.building_number = seed.building_number
+      AND existing.postcode = seed.postcode
+);
 
 -- USERS (drivers)
-INSERT INTO "user" (first_name, last_name, email, password_hash, phone, preferred_currency, role, created_at, updated_at) VALUES
+WITH driver_seed (
+    first_name, last_name, email, password_hash, phone, preferred_currency, legacy_role,
+    created_at, updated_at
+) AS (VALUES
     ('Lukas', 'Martin', 'lukas.martin@driver.omnibus.com', '$2a$10$EjdOlTGGHbKhL6j7mCLxFukCwC6fhvHKfvYi8YEeZtjhxSWt17TDG', '+420689337674', 'EUR', 'driver', NOW(), NOW()),
     ('Piotr', 'Santos', 'piotr.santos@driver.omnibus.com', '$2a$10$EjdOlTGGHbKhL6j7mCLxFukCwC6fhvHKfvYi8YEeZtjhxSWt17TDG', '+420562700131', 'EUR', 'driver', NOW(), NOW()),
     ('Volodymyr', 'Dimitrov', 'volodymyr.dimitrov@driver.omnibus.com', '$2a$10$EjdOlTGGHbKhL6j7mCLxFukCwC6fhvHKfvYi8YEeZtjhxSWt17TDG', '+420592030082', 'EUR', 'driver', NOW(), NOW()),
@@ -419,11 +441,23 @@ INSERT INTO "user" (first_name, last_name, email, password_hash, phone, preferre
     ('Piotr', 'Wagner', 'piotr.wagner@driver.omnibus.com', '$2a$10$EjdOlTGGHbKhL6j7mCLxFukCwC6fhvHKfvYi8YEeZtjhxSWt17TDG', '+420505418971', 'EUR', 'driver', NOW(), NOW()),
     ('Yury', 'Petrov', 'yury.petrov@driver.omnibus.com', '$2a$10$EjdOlTGGHbKhL6j7mCLxFukCwC6fhvHKfvYi8YEeZtjhxSWt17TDG', '+420399339572', 'EUR', 'driver', NOW(), NOW()),
     ('Jan', 'Weber', 'jan.weber@driver.omnibus.com', '$2a$10$EjdOlTGGHbKhL6j7mCLxFukCwC6fhvHKfvYi8YEeZtjhxSWt17TDG', '+420352369559', 'EUR', 'driver', NOW(), NOW())
+)
+INSERT INTO "user" (
+    first_name, last_name, email, password_hash, phone, preferred_currency, created_at, updated_at
+)
+SELECT
+    first_name, last_name, email, password_hash, phone, preferred_currency, created_at, updated_at
+FROM driver_seed
 ON CONFLICT (email) DO NOTHING;
 
 -- DRIVERS
-INSERT INTO driver (user_id, license_number, license_expiry, is_available, created_at)
-SELECT id, 'DL-DRV-' || id, '2028-12-31', true, NOW() FROM "user" WHERE role = 'driver'
+INSERT INTO driver (user_id, license_number, license_expiry, is_available)
+SELECT id, 'DL-DRV-' || id, '2028-12-31', true
+FROM "user" seeded_user
+WHERE seeded_user.email LIKE '%@driver.omnibus.com'
+  AND NOT EXISTS (SELECT 1 FROM passenger p WHERE p.user_id = seeded_user.id)
+  AND NOT EXISTS (SELECT 1 FROM admin a WHERE a.user_id = seeded_user.id)
+  AND NOT EXISTS (SELECT 1 FROM super_admin sa WHERE sa.user_id = seeded_user.id)
 ON CONFLICT (user_id) DO NOTHING;
 
 -- BUSES
@@ -681,7 +715,7 @@ INSERT INTO bus (registration_number, model, manufacturer, year, total_seats, se
 ON CONFLICT (registration_number) DO NOTHING;
 
 -- ROUTES
-INSERT INTO route (name, is_active, created_at, updated_at) VALUES
+WITH route_seed (name, is_active, created_at, updated_at) AS (VALUES
     ('Prague - Brno - Olomouc - Ostrava', true, NOW(), NOW()),
     ('Karlovy Vary - Prague - Pardubice - Ostrava', true, NOW(), NOW()),
     ('Plzeň - Prague - Liberec', true, NOW(), NOW()),
@@ -735,7 +769,15 @@ INSERT INTO route (name, is_active, created_at, updated_at) VALUES
     ('Prague - Munich - Milan - Nice - Barcelona - Valencia', true, NOW(), NOW()),
     ('Prague - Kraków - Lviv - Kyiv Central - Kyiv Vydubychi', true, NOW(), NOW()),
     ('Paris Bercy - Lille - Brussels North - London Victoria', true, NOW(), NOW())
-ON CONFLICT DO NOTHING;
+)
+INSERT INTO route (name, is_active, created_at, updated_at)
+SELECT seed.name, seed.is_active, seed.created_at, seed.updated_at
+FROM route_seed seed
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM route existing
+    WHERE existing.name = seed.name
+);
 
 -- ROUTE STOPS
 INSERT INTO route_stop (route_id, terminal_id, sequence_order, arrival_offset_minutes, departure_offset_minutes, distance_from_origin, base_price_from_origin)
