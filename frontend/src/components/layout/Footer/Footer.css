@@ -61,6 +61,23 @@
   color: var(--primary);
 }
 
+.footer-link-disabled {
+  display: block;
+  width: fit-content;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-sm);
+  cursor: not-allowed;
+}
+
+.footer-link-disabled small {
+  margin-left: var(--space-xs);
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 0.7em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .footer-bottom {
   padding-top: var(--space-xl);
   border-top: 1px solid rgba(255, 255, 255, 0.15);

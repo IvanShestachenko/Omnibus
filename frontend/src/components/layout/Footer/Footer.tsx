@@ -58,14 +58,22 @@ export const Footer: React.FC = () => {
 
           <section className="footer-section">
             <h4>Support</h4>
-            <a href="/help">Help Center</a>
-            <a href="/contact">Contact Us</a>
+            <span className="footer-link-disabled" aria-disabled="true">
+              Help Center <small>Coming soon</small>
+            </span>
+            <span className="footer-link-disabled" aria-disabled="true">
+              Contact Us <small>Coming soon</small>
+            </span>
           </section>
 
           <section className="footer-section">
             <h4>Legal</h4>
-            <a href="/terms">Terms of Service</a>
-            <a href="/privacy">Privacy Policy</a>
+            <span className="footer-link-disabled" aria-disabled="true">
+              Terms of Service <small>Coming soon</small>
+            </span>
+            <span className="footer-link-disabled" aria-disabled="true">
+              Privacy Policy <small>Coming soon</small>
+            </span>
           </section>
         </nav>
 
