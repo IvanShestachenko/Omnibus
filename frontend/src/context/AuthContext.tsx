@@ -1,5 +1,14 @@
-import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { authApi, type AuthResponse } from '../api/auth';
+import { usersApi } from '../api/users';
 
 interface User {
   id: number;
@@ -66,50 +75,88 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     return null;
   });
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const validationVersionRef = useRef(0);
 
-  const [user, setUser] = useState<User | null>(() => {
-    const storedToken = localStorage.getItem('token');
-    if (!storedToken) return null; // If token was cleared as expired
+  const clearSession = useCallback(() => {
+    validationVersionRef.current += 1;
+    setToken(null);
+    setUser(null);
+    setIsLoading(false);
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+  }, []);
 
-    const storedUser = localStorage.getItem('user');
-    if (storedUser) {
-      try {
-        return JSON.parse(storedUser);
-      } catch {
+  const validateSession = useCallback(async (candidateToken: string | null) => {
+    const validationVersion = ++validationVersionRef.current;
+
+    if (!candidateToken || isTokenExpired(candidateToken)) {
+      if (validationVersion === validationVersionRef.current) {
+        setToken(null);
+        setUser(null);
+        setIsLoading(false);
         localStorage.removeItem('token');
         localStorage.removeItem('user');
       }
+      return;
     }
-    return null;
-  });
-  const [isLoading] = useState(false);
 
+    setToken(candidateToken);
+    setUser(null);
+    setIsLoading(true);
 
-  // Sync React state when Axios interceptor clears localStorage on 401
-  useEffect(() => {
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'token' && e.newValue === null) {
-        setToken(null);
-        setUser(null);
-      }
-    };
-    const handleUnauthorizedLogout = () => {
+    try {
+      const currentUser = await usersApi.getCurrentUser();
+      if (validationVersion !== validationVersionRef.current) return;
+
+      setUser(currentUser);
+      setIsLoading(false);
+      localStorage.setItem('user', JSON.stringify(currentUser));
+    } catch {
+      if (validationVersion !== validationVersionRef.current) return;
+
       setToken(null);
       setUser(null);
+      setIsLoading(false);
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+    }
+  }, []);
+
+  // Validate persisted sessions against the backend and keep browser tabs in sync.
+  useEffect(() => {
+    const validationTimer = window.setTimeout(() => {
+      void validateSession(localStorage.getItem('token'));
+    }, 0);
+
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key !== 'token') return;
+
+      if (e.newValue) {
+        void validateSession(e.newValue);
+      } else {
+        clearSession();
+      }
     };
+    const handleUnauthorizedLogout = () => clearSession();
+
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('unauthorized-logout', handleUnauthorizedLogout);
     return () => {
+      window.clearTimeout(validationTimer);
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('unauthorized-logout', handleUnauthorizedLogout);
     };
-  }, []);
+  }, [clearSession, validateSession]);
 
   const login = async (email: string, password: string) => {
     const response: AuthResponse = await authApi.login({ email, password });
 
+    validationVersionRef.current += 1;
     setToken(response.accessToken);
     setUser(response.user);
+    setIsLoading(false);
 
     localStorage.setItem('token', response.accessToken);
     localStorage.setItem('user', JSON.stringify(response.user));
@@ -136,19 +183,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       avatarData,
     });
 
+    validationVersionRef.current += 1;
     setToken(response.accessToken);
     setUser(response.user);
+    setIsLoading(false);
 
     localStorage.setItem('token', response.accessToken);
     localStorage.setItem('user', JSON.stringify(response.user));
   };
 
-  const logout = () => {
-    setToken(null);
-    setUser(null);
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-  };
+  const logout = () => clearSession();
 
   const updateUser = (userData: User) => {
     setUser(userData);
@@ -160,7 +204,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       value={{
         user,
         token,
-        isAuthenticated: !!token,
+        isAuthenticated: Boolean(token && user),
         isLoading,
         login,
         register,

@@ -146,7 +146,7 @@ export const Header: React.FC = () => {
             {/* Auth / Profile Area */}
             {isAuthenticated && user ? (
               <>
-                {user.role === 'admin' && (
+                {(user.role === 'admin' || user.role === 'super_admin') && (
                   <Link to="/admin" className="nav-link">Admin</Link>
                 )}
                 {user.role === 'driver' && (
