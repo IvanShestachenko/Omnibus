@@ -19,7 +19,7 @@ public class Payment extends BaseEntity {
     private BigDecimal amount;
 
     @Column(nullable = false, length = 3)
-    private String currency = "CZK";
+    private String currency = "EUR";
 
     @Column(name = "transaction_id", nullable = false, unique = true, length = 255)
     private String transactionId;

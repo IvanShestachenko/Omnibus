@@ -9,6 +9,7 @@ import cz.cvut.ear.bus2holiday.exception.ForbiddenException;
 import cz.cvut.ear.bus2holiday.exception.ReservationNotFoundException;
 import cz.cvut.ear.bus2holiday.exception.SeatUnavailableException;
 import cz.cvut.ear.bus2holiday.model.*;
+import cz.cvut.ear.bus2holiday.model.enums.PaymentStatus;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 
 import jakarta.persistence.EntityNotFoundException;
@@ -24,6 +25,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 @Service
@@ -34,18 +36,21 @@ public class ReservationService {
     private final TripRepository tripRepo;
     private final UserRepository userRepo;
     private final RouteStopRepository routeStopRepo;
+    private final PaymentRepository paymentRepo;
 
     public ReservationService(
             ReservationRepository reservationRepo,
             ReservationPassengerRepository passengerRepo,
             TripRepository tripRepo,
             UserRepository userRepo,
-            RouteStopRepository routeStopRepo) {
+            RouteStopRepository routeStopRepo,
+            PaymentRepository paymentRepo) {
         this.reservationRepo = reservationRepo;
         this.passengerRepo = passengerRepo;
         this.tripRepo = tripRepo;
         this.userRepo = userRepo;
         this.routeStopRepo = routeStopRepo;
+        this.paymentRepo = paymentRepo;
     }
 
     @Transactional
@@ -71,7 +76,7 @@ public class ReservationService {
         int fromStopOrder = request.fromStopOrder();
         int toStopOrder = request.toStopOrder();
 
-        Set<String> requestedSeats = new HashSet<>();
+        Set<String> requestedSeats = new TreeSet<>();
         for (PassengerSeatRequest psr : request.passengers()) {
             // Validate name formats
             validatePassengerName(psr.firstName(), psr.lastName());
@@ -184,10 +189,23 @@ public class ReservationService {
 
     @Transactional
     public void cancelReservation(Long reservationId, Long currentUserId) {
-        Reservation reservation = findById(reservationId);
+        Reservation reservation =
+                reservationRepo
+                        .findByIdForUpdate(reservationId)
+                        .orElseThrow(() -> new ReservationNotFoundException(reservationId));
 
         if (!reservation.getUser().getId().equals(currentUserId)) {
             throw new ForbiddenException("User is not authorized to cancel this reservation");
+        }
+
+        if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+            return;
+        }
+
+        if (reservation.getStatus() != ReservationStatus.PENDING
+                && reservation.getStatus() != ReservationStatus.CONFIRMED) {
+            throw new CancellationNotAllowedException(
+                    "Reservation cannot be cancelled in " + reservation.getStatus() + " state");
         }
 
         Trip trip = reservation.getTrip();
@@ -201,22 +219,13 @@ public class ReservationService {
                     "Cancellation is not possible less than 15 minutes before departure");
         }
 
+        cancelOrRefundPayments(reservationId);
         reservation.setStatus(ReservationStatus.CANCELLED);
         reservationRepo.save(reservation);
     }
 
     private boolean isSeatAvailable(
             Trip trip, String seatNumber, int requestedFrom, int requestedTo) {
-
-        // Acquire advisory lock to prevent concurrent bookings for this specific seat on this trip
-        passengerRepo.acquireAdvisoryLockForSeat(trip.getId(), seatNumber);
-
-        List<ReservationPassenger> existingPassengers =
-                passengerRepo.findActivePassengersByTripAndSeat(trip.getId(), seatNumber);
-
-        if (existingPassengers.isEmpty()) {
-            return true;
-        }
 
         List<RouteStop> stops = trip.getRoute().getStops();
         if (trip.isReverse()) {
@@ -237,6 +246,16 @@ public class ReservationService {
 
         if (requestedFromIdx == -1 || requestedToIdx == -1 || requestedFromIdx >= requestedToIdx) {
             throw new IllegalArgumentException("Invalid stops selected for the segment");
+        }
+
+        // Every transaction acquires seat locks in the sorted order established by TreeSet above.
+        passengerRepo.acquireAdvisoryLockForSeat(trip.getId(), seatNumber);
+
+        List<ReservationPassenger> existingPassengers =
+                passengerRepo.findActivePassengersByTripAndSeat(trip.getId(), seatNumber);
+
+        if (existingPassengers.isEmpty()) {
+            return true;
         }
 
         for (ReservationPassenger passenger : existingPassengers) {
@@ -264,6 +283,28 @@ public class ReservationService {
         }
 
         return true;
+    }
+
+    private void cancelOrRefundPayments(Long reservationId) {
+        List<Payment> payments = paymentRepo.findByReservationId(reservationId);
+        boolean changed = false;
+
+        for (Payment payment : payments) {
+            if (payment.getStatus() == PaymentStatus.COMPLETED) {
+                payment.setStatus(PaymentStatus.REFUNDED);
+                payment.setGatewayResponse("{\"status\":\"refunded\",\"mock\":true}");
+                changed = true;
+            } else if (payment.getStatus() == PaymentStatus.PENDING
+                    || payment.getStatus() == PaymentStatus.PROCESSING) {
+                payment.setStatus(PaymentStatus.CANCELLED);
+                payment.setGatewayResponse("{\"status\":\"cancelled\",\"mock\":true}");
+                changed = true;
+            }
+        }
+
+        if (changed) {
+            paymentRepo.saveAll(payments);
+        }
     }
 
     private static final com.fasterxml.jackson.databind.ObjectMapper OBJECT_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();

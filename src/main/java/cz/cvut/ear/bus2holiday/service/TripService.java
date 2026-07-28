@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import cz.cvut.ear.bus2holiday.dao.TripRepository;
 import cz.cvut.ear.bus2holiday.dao.RouteRepository;
+import cz.cvut.ear.bus2holiday.dao.ReservationPassengerRepository.OccupiedSeatSegment;
 import cz.cvut.ear.bus2holiday.exception.ResourceNotFoundException;
 import cz.cvut.ear.bus2holiday.model.Trip;
 import cz.cvut.ear.bus2holiday.model.Route;
@@ -13,6 +14,7 @@ import cz.cvut.ear.bus2holiday.model.Bus;
 import cz.cvut.ear.bus2holiday.model.Reservation;
 import cz.cvut.ear.bus2holiday.model.ReservationPassenger;
 import cz.cvut.ear.bus2holiday.model.enums.TripStatus;
+import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 import cz.cvut.ear.bus2holiday.dto.response.TripResponse;
 
 import org.springframework.stereotype.Service;
@@ -29,6 +31,8 @@ import java.util.Set;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -112,7 +116,10 @@ public class TripService {
         int[] bookedCount = new int[numSegments];
 
         for (cz.cvut.ear.bus2holiday.model.Reservation res : trip.getReservations()) {
-            if (res.getStatus() == cz.cvut.ear.bus2holiday.model.enums.ReservationStatus.CANCELLED) {
+            if (res.getStatus()
+                            != cz.cvut.ear.bus2holiday.model.enums.ReservationStatus.PENDING
+                    && res.getStatus()
+                            != cz.cvut.ear.bus2holiday.model.enums.ReservationStatus.CONFIRMED) {
                 continue;
             }
             int start = res.getOriginRouteStop().getSequenceOrder();
@@ -182,6 +189,22 @@ public class TripService {
                 queryFromTerminalId, queryFromCity,
                 queryToTerminalId, queryToCity);
 
+        Map<Long, List<OccupiedSeatSegment>> occupiedSegmentsByTrip;
+        if (candidateTrips.isEmpty()) {
+            occupiedSegmentsByTrip = Map.of();
+        } else {
+            List<Long> tripIds = candidateTrips.stream().map(Trip::getId).toList();
+            occupiedSegmentsByTrip =
+                    reservationPassengerRepository
+                            .findSeatSegmentsForTrips(
+                                    tripIds,
+                                    List.of(
+                                            ReservationStatus.PENDING,
+                                            ReservationStatus.CONFIRMED))
+                            .stream()
+                            .collect(Collectors.groupingBy(OccupiedSeatSegment::getTripId));
+        }
+
         List<TripResponse> results = new ArrayList<>();
 
         if (isToday) {
@@ -191,7 +214,8 @@ public class TripService {
                     queryFromTerminalId, queryFromCity,
                     queryToTerminalId, queryToCity,
                     actualTime, endOfTodayMidnight,
-                    requiredSeats);
+                    requiredSeats,
+                    occupiedSegmentsByTrip);
 
             results.addAll(todayResults);
 
@@ -203,7 +227,8 @@ public class TripService {
                         queryFromTerminalId, queryFromCity,
                         queryToTerminalId, queryToCity,
                         endOfTodayMidnight, endOfTomorrowMidnight,
-                        requiredSeats);
+                        requiredSeats,
+                        occupiedSegmentsByTrip);
                 results.addAll(tomorrowResults);
             } else {
                 // Output tomorrow's options only up to actual time tomorrow
@@ -212,7 +237,8 @@ public class TripService {
                         queryFromTerminalId, queryFromCity,
                         queryToTerminalId, queryToCity,
                         endOfTodayMidnight, actualTime.plusDays(1),
-                        requiredSeats);
+                        requiredSeats,
+                        occupiedSegmentsByTrip);
                 results.addAll(tomorrowResults);
             }
         } else {
@@ -222,7 +248,8 @@ public class TripService {
                     queryFromTerminalId, queryFromCity,
                     queryToTerminalId, queryToCity,
                     startOfTodayMidnight, endOfTodayMidnight,
-                    requiredSeats);
+                    requiredSeats,
+                    occupiedSegmentsByTrip);
 
             results.addAll(queryDateResults);
 
@@ -234,7 +261,8 @@ public class TripService {
                         queryFromTerminalId, queryFromCity,
                         queryToTerminalId, queryToCity,
                         endOfTodayMidnight, endOfTomorrowMidnight,
-                        requiredSeats);
+                        requiredSeats,
+                        occupiedSegmentsByTrip);
                 results.addAll(nextDayResults);
             }
         }
@@ -248,7 +276,8 @@ public class TripService {
             Long queryFromTerminalId, String queryFromCity,
             Long queryToTerminalId, String queryToCity,
             OffsetDateTime startRange, OffsetDateTime endRange,
-            int requiredSeats) {
+            int requiredSeats,
+            Map<Long, List<OccupiedSeatSegment>> occupiedSegmentsByTrip) {
         List<TripResponse> results = new ArrayList<>();
         for (Trip trip : candidateTrips) {
             List<RouteStop> stops = trip.getRoute().getStops();
@@ -398,9 +427,24 @@ public class TripService {
             int minQuery = Math.min(queryStart, queryEnd);
             int maxQuery = Math.max(queryStart, queryEnd);
 
-            List<String> occupied = reservationPassengerRepository.findOccupiedSeatsForTripAndSegment(
-                    trip.getId(), minQuery, maxQuery);
-            Set<String> occupiedSeats = new HashSet<>(occupied);
+            Set<String> occupiedSeats =
+                    occupiedSegmentsByTrip
+                            .getOrDefault(trip.getId(), List.of())
+                            .stream()
+                            .filter(
+                                    segment -> {
+                                        int segmentMin =
+                                                Math.min(
+                                                        segment.getOriginOrder(),
+                                                        segment.getTargetOrder());
+                                        int segmentMax =
+                                                Math.max(
+                                                        segment.getOriginOrder(),
+                                                        segment.getTargetOrder());
+                                        return segmentMin < maxQuery && minQuery < segmentMax;
+                                    })
+                            .map(OccupiedSeatSegment::getSeatNumber)
+                            .collect(Collectors.toSet());
 
             List<String> availableList = new ArrayList<>(allSeats);
             availableList.removeAll(occupiedSeats);
