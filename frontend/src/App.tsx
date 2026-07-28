@@ -1,25 +1,30 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { CurrencyProvider } from './context/CurrencyContext';
 import { Header, Footer } from './components/layout';
 import { ProtectedRoute, OfflineAlert } from './components/common';
-import {
-  LoginPage,
-  RegisterPage,
-  HomePage,
-  SearchPage,
-  TripDetailsPage,
-  ReservationsPage,
-  ProfilePage,
-  PaymentPage
-} from './pages';
-import { OmnibusOOP } from './utils/oopPatterns';
 import './index.css';
 import './App.css';
 
-// Placeholder pages (to be implemented)
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })));
+const RegisterPage = lazy(() =>
+  import('./pages/RegisterPage').then((module) => ({ default: module.RegisterPage })));
+const HomePage = lazy(() =>
+  import('./pages/HomePage').then((module) => ({ default: module.HomePage })));
+const SearchPage = lazy(() =>
+  import('./pages/SearchPage').then((module) => ({ default: module.SearchPage })));
+const TripDetailsPage = lazy(() =>
+  import('./pages/TripDetailsPage').then((module) => ({ default: module.TripDetailsPage })));
+const ReservationsPage = lazy(() =>
+  import('./pages/ReservationsPage').then((module) => ({ default: module.ReservationsPage })));
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage })));
+const PaymentPage = lazy(() =>
+  import('./pages/PaymentPage').then((module) => ({ default: module.PaymentPage })));
 
+// Placeholder pages (to be implemented)
 
 const AdminPage = () => (
   <div className="page">
@@ -72,17 +77,6 @@ const ScrollToHash = () => {
 };
 
 function App() {
-  useEffect(() => {
-    // Prototypical inheritance demo initialization
-    const testTicket = new OmnibusOOP.BusTicket("Prague - Brno", 350, "12A");
-    console.log("--- OOP Prototypical Inheritance Demo ---");
-    console.log("Summary:", testTicket.getSummary());
-    console.log("Detailed Summary:", testTicket.getDetailedSummary());
-    console.log("InstanceOf BusTicket:", testTicket instanceof OmnibusOOP.BusTicket);
-    console.log("InstanceOf BaseTicket:", testTicket instanceof OmnibusOOP.BaseTicket);
-    console.log("-----------------------------------------");
-  }, []);
-
   return (
     <BrowserRouter>
       <AuthProvider>
@@ -93,7 +87,8 @@ function App() {
             <ScrollToHash />
             <Header />
             <main className="main">
-              <Routes>
+              <Suspense fallback={<div className="page">Loading…</div>}>
+                <Routes>
                 {/* Public routes */}
                 <Route path="/" element={<HomePage />} />
                 <Route path="/search" element={<SearchPage />} />
@@ -149,7 +144,8 @@ function App() {
 
                 {/* 404 */}
                 <Route path="*" element={<NotFoundPage />} />
-              </Routes>
+                </Routes>
+              </Suspense>
             </main>
             <Footer />
           </div>
