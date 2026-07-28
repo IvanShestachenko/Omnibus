@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { SearchPanel } from '../components/common';
+import { SearchPanel } from '../components/common/SearchPanel';
 import { useCurrency } from '../context/CurrencyContext';
 import { useAuth } from '../context/AuthContext';
 import { routesApi, type TripInfo } from '../api/routes';
@@ -28,11 +28,18 @@ export const HomePage: React.FC = () => {
   const videoRef = React.useRef<HTMLVideoElement>(null);
 
   const handleVideoClick = () => {
-    if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      videoRef.current.play();
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (!videoSrc) {
+      setVideoSrc(fleetVideo);
+      video.src = fleetVideo;
+      video.load();
+      void video.play().catch(() => setIsVideoPlaying(false));
+    } else if (video.paused) {
+      void video.play().catch(() => setIsVideoPlaying(false));
     } else {
-      videoRef.current.pause();
+      video.pause();
     }
   };
 
@@ -49,20 +56,6 @@ export const HomePage: React.FC = () => {
 
     fetchPopularTrips();
   }, [user]);
-
-  // Defer video loading until the main page is fully loaded
-  useEffect(() => {
-    const loadVideo = () => {
-      setVideoSrc(fleetVideo);
-    };
-
-    if (document.readyState === 'complete') {
-      loadVideo();
-    } else {
-      window.addEventListener('load', loadVideo);
-      return () => window.removeEventListener('load', loadVideo);
-    }
-  }, []);
 
   // Populates the Search Panel inputs with the selected popular route cities
   const handleQuickSearch = (fromCity: string, toCity: string) => {
@@ -298,7 +291,7 @@ export const HomePage: React.FC = () => {
                   ref={videoRef}
                   src={videoSrc || undefined}
                   poster={videoPoster}
-                  preload="metadata"
+                  preload="none"
                   controls
                   onPlay={() => setIsVideoPlaying(true)}
                   onPause={() => setIsVideoPlaying(false)}
