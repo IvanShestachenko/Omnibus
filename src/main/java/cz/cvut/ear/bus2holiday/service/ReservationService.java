@@ -117,6 +117,8 @@ public class ReservationService {
                         .findByRouteIdAndSequenceOrder(trip.getRoute().getId(), toStopOrder)
                         .orElseThrow(() -> new EntityNotFoundException("Target RouteStop not found"));
 
+        validateTravelSegment(trip, originStop, targetStop);
+
         // 3. Layout validation (uses loaded bus layout, in-memory)
         Set<String> validSeats = getValidSeatsForBus(trip.getBus());
         for (String seat : requestedSeats) {
@@ -127,7 +129,7 @@ public class ReservationService {
 
         // 4. Concurrency lock and seat availability checks (DB calls)
         for (String seat : requestedSeats) {
-            if (!isSeatAvailable(trip, seat, fromStopOrder, toStopOrder)) {
+            if (!isSeatAvailable(trip, seat, originStop, targetStop)) {
                 throw new SeatUnavailableException(
                         "Seat " + seat + " is not available for the selected segment.");
             }
@@ -224,29 +226,20 @@ public class ReservationService {
         reservationRepo.save(reservation);
     }
 
-    private boolean isSeatAvailable(
-            Trip trip, String seatNumber, int requestedFrom, int requestedTo) {
-
-        List<RouteStop> stops = trip.getRoute().getStops();
-        if (trip.isReverse()) {
-            stops = new java.util.ArrayList<>(stops);
-            java.util.Collections.reverse(stops);
-        }
-
-        int requestedFromIdx = -1;
-        int requestedToIdx = -1;
-        for (int i = 0; i < stops.size(); i++) {
-            if (stops.get(i).getSequenceOrder() == requestedFrom) {
-                requestedFromIdx = i;
-            }
-            if (stops.get(i).getSequenceOrder() == requestedTo) {
-                requestedToIdx = i;
-            }
-        }
-
-        if (requestedFromIdx == -1 || requestedToIdx == -1 || requestedFromIdx >= requestedToIdx) {
+    private void validateTravelSegment(
+            Trip trip, RouteStop originStop, RouteStop targetStop) {
+        if (travelPosition(trip, originStop) >= travelPosition(trip, targetStop)) {
             throw new IllegalArgumentException("Invalid stops selected for the segment");
         }
+    }
+
+    private boolean isSeatAvailable(
+            Trip trip,
+            String seatNumber,
+            RouteStop requestedOrigin,
+            RouteStop requestedTarget) {
+        int requestedFromPosition = travelPosition(trip, requestedOrigin);
+        int requestedToPosition = travelPosition(trip, requestedTarget);
 
         // Every transaction acquires seat locks in the sorted order established by TreeSet above.
         passengerRepo.acquireAdvisoryLockForSeat(trip.getId(), seatNumber);
@@ -260,29 +253,30 @@ public class ReservationService {
 
         for (ReservationPassenger passenger : existingPassengers) {
             Reservation existingRes = passenger.getReservation();
-            int existingFrom = existingRes.getOriginRouteStop().getSequenceOrder();
-            int existingTo = existingRes.getTargetRouteStop().getSequenceOrder();
+            int existingFromPosition =
+                    travelPosition(trip, existingRes.getOriginRouteStop());
+            int existingToPosition =
+                    travelPosition(trip, existingRes.getTargetRouteStop());
 
-            int existingFromIdx = -1;
-            int existingToIdx = -1;
-            for (int i = 0; i < stops.size(); i++) {
-                if (stops.get(i).getSequenceOrder() == existingFrom) {
-                    existingFromIdx = i;
-                }
-                if (stops.get(i).getSequenceOrder() == existingTo) {
-                    existingToIdx = i;
-                }
+            // Corrupt active segments fail closed instead of making the seat appear available.
+            if (existingFromPosition >= existingToPosition) {
+                return false;
             }
 
-            if (existingFromIdx != -1 && existingToIdx != -1) {
-                boolean overlaps = (requestedFromIdx < existingToIdx) && (existingFromIdx < requestedToIdx);
-                if (overlaps) {
-                    return false;
-                }
+            boolean overlaps =
+                    requestedFromPosition < existingToPosition
+                            && existingFromPosition < requestedToPosition;
+            if (overlaps) {
+                return false;
             }
         }
 
         return true;
+    }
+
+    private int travelPosition(Trip trip, RouteStop stop) {
+        int sequenceOrder = stop.getSequenceOrder();
+        return trip.isReverse() ? -sequenceOrder : sequenceOrder;
     }
 
     private void cancelOrRefundPayments(Long reservationId) {
