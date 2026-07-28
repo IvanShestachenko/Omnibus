@@ -3,6 +3,11 @@
 > **Semestrální práce z předmětu Enterprisové aplikace (EAR)**
 > **Akademický rok:** 2025/2026
 
+> **Aktuální stav:** Nasaditelná aplikace je modulární monolit Spring Boot s
+> odděleným React klientem, PostgreSQL, verzovaným schématem Flyway a RS256 JWT.
+> Diagramy mikroservis v kořenovém README představují roadmapu, nikoli současný
+> runtime.
+
 ---
 
 ## 📑 Obsah
@@ -61,12 +66,13 @@
 | **Framework** | Spring Boot | 3.5.6 |
 | **Databáze** | PostgreSQL | 15+ |
 | **ORM** | Spring Data JPA / Hibernate | - |
-| **Bezpečnost** | Spring Security + JWT | 0.12.3 |
+| **Bezpečnost** | Spring Security + RS256 JWT | JJWT 0.12.3 |
 | **Migrace** | Flyway | - |
 | **Testování** | JUnit 5 + Testcontainers | - |
-| **Build Tool** | Maven | - |
+| **Build Tool** | Maven Wrapper | - |
 | **Java** | OpenJDK | 21 (LTS) |
 | **Kontejnerizace** | Docker + Docker Compose | - |
+| **Frontend** | React / Vite / Node.js | Node `^20.19.0` nebo `>=22.12.0` |
 
 ---
 
@@ -101,7 +107,9 @@ bus2holiday/
 │   └── mapper/            # MapStruct mappery
 │
 ├── 🔒 security/            # Bezpečnostní vrstva (7 tříd)
-│   ├── JwtTokenProvider
+│   ├── JwtIssuer
+│   ├── JwtVerifier
+│   ├── PemUtils
 │   ├── UserDetailsServiceImpl
 │   └── model/ (UserDetails, LoginStatus)
 │
@@ -122,13 +130,13 @@ erDiagram
     ROUTE ||--o{ ROUTE_STOP : "1:N"
     TERMINAL ||--o{ ROUTE_STOP : "1:N"
     RESERVATION ||--o{ RESERVATION_PASSENGER : "1:N"
-    TRIP ||--o{ BOOKED_SEGMENT : "1:N"
+    USER ||--o| PASSENGER : "JOINED subtype"
 
     USER {
         uuid id PK
         string email UK
         string password_hash
-        enum role
+        string preferred_currency
     }
 
     TRIP {
@@ -136,7 +144,7 @@ erDiagram
         uuid route_id FK
         uuid bus_id FK
         uuid driver_id FK
-        decimal price
+        decimal price_koefficient
         timestamp departure_datetime
         enum status
     }
@@ -164,7 +172,8 @@ Všechny endpointy vrací JSON a dodržují RESTful konvence:
 | `DELETE` | Smazání | `DELETE /api/buses/{id}` |
 
 > [!NOTE]
-> Autorizace je řešena pomocí JWT tokenů v hlavičce `Authorization: Bearer <token>`
+> Autorizace je řešena pomocí RS256 JWT tokenů v hlavičce
+> `Authorization: Bearer <token>`.
 
 ---
 
@@ -173,8 +182,10 @@ Všechny endpointy vrací JSON a dodržují RESTful konvence:
 ### Předpoklady
 
 - ☕ **JDK 21** nebo vyšší
-- 📦 **Maven 3.9+**
+- 📦 **Maven Wrapper** z repositáře (`./mvnw`)
+- 🟢 **Node.js `^20.19.0` nebo `>=22.12.0`** pro frontend
 - 🐘 **PostgreSQL 15+** (nebo Docker)
+- 🔐 **OpenSSL** pro lokální RSA klíče
 - 🔧 **Git**
 
 ### 📝 Krok 1: Klonování repositáře
@@ -186,78 +197,77 @@ cd bus2holiday
 
 ### 🐳 Krok 2: Spuštění databáze
 
-**Varianta A - Docker (doporučeno):**
+**Varianta A - Docker Compose (doporučeno):**
 
 ```bash
-docker-compose up -d postgres
+mkdir -p .local/keys
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+  -out .local/keys/jwt-private.pem
+openssl pkey -in .local/keys/jwt-private.pem -pubout \
+  -out .local/keys/jwt-public.pem
+chmod 0600 .local/keys/jwt-private.pem
 ```
 
-Přihlašovací údaje:
-- 🗄️ Databáze: `appdb`
-- 👤 Uživatel: `app`
-- 🔑 Heslo: `app`
-- 🔌 Port: `5432`
+Vytvořte ignorovaný soubor `.env`:
 
-**Varianta B - Lokální PostgreSQL:**
-
-```sql
-CREATE DATABASE bus2holiday;
-CREATE USER thera WITH PASSWORD '1702';
-GRANT ALL PRIVILEGES ON DATABASE bus2holiday TO thera;
+```dotenv
+POSTGRES_DB=appdb
+POSTGRES_USER=app
+POSTGRES_PASSWORD=nahodne-vygenerovane-heslo
+JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
+JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
 ```
+
+Poté lze spustit celý stack:
+
+```bash
+docker compose config
+docker compose up --build
+```
+
+Compose publikuje backend na `127.0.0.1:8080`, databázi na
+`127.0.0.1:5432` a připojí PEM soubory jako read-only secrets. Privátní
+klíč není uložen v repositáři ani zabalen do JAR/image.
+
+**Varianta B - Lokální PostgreSQL:** vytvořte vlastní databázi a uživatele
+s náhodným heslem; údaje předejte aplikaci pouze přes proměnné prostředí.
 
 ### ⚙️ Krok 3: Konfigurace aplikace
 
-Upravte soubor `src/main/resources/application.properties`:
+Hlavní konfigurace je YAML v `src/main/resources/application.yml`. Citlivé
+hodnoty se do něj nezapisují:
 
-```properties
-# Pro Docker:
-spring.datasource.url=jdbc:postgresql://localhost:5432/appdb
-spring.datasource.username=app
-spring.datasource.password=app
-
-# Nebo pro lokální PostgreSQL:
-spring.datasource.url=jdbc:postgresql://localhost:5432/bus2holiday
-spring.datasource.username=thera
-spring.datasource.password=1702
-
-# JWT konfigurace
-jwt.secret=404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
-jwt.expiration=86400000
+```bash
+export SPRING_DATASOURCE_URL='jdbc:postgresql://localhost:5432/bus2holiday'
+export SPRING_DATASOURCE_USERNAME='YOUR_USER'
+export SPRING_DATASOURCE_PASSWORD='YOUR_PASSWORD'
+export JWT_PRIVATE_KEY="file:$PWD/.local/keys/jwt-private.pem"
+export JWT_PUBLIC_KEY="file:$PWD/.local/keys/jwt-public.pem"
 ```
+
+`JWT_PRIVATE_KEY` a `JWT_PUBLIC_KEY` jsou Spring resource locations. Aplikace
+používá RS256; výchozí životnost tokenu je `43200000` ms (12 hodin).
 
 ### 🚀 Krok 4: Kompilace a spuštění
 
 ```bash
-# Kompilace projektu
-mvn clean install
-
-# Spuštění aplikace
-mvn spring-boot:run
+./mvnw spring-boot:run
 ```
 
 ✅ Aplikace poběží na **http://localhost:8081**
 
 ### 📊 Krok 5: Inicializace testovacích dat
 
-Aplikace automaticky vytvoří schéma a naplní testovací data pomocí `data.sql`:
+Flyway automaticky aplikuje verzované migrace a Hibernate schéma pouze
+validuje. Výchozí profil žádná demo data nenačítá. Velký syntetický dataset je
+explicitní vývojová volba:
 
-**Testovací účty:**
+```bash
+export SPRING_PROFILES_ACTIVE=demo
+./mvnw spring-boot:run
+```
 
-| Email | Heslo | Role |
-|-------|-------|------|
-| admin@bus2holiday.com | `password123` | 🔐 ADMIN |
-| john@example.com | `password123` | 👤 USER |
-| jane@example.com | `password123` | 👤 USER |
-| driver1@bus2holiday.com | `password123` | 🚗 DRIVER |
-| driver2@bus2holiday.com | `password123` | 🚗 DRIVER |
-
-**Testovací data zahrnují:**
-- ✅ 5 uživatelů (admin, zákazníci, řidiči)
-- 🏢 5 terminálů (Praha, Brno, Vídeň, Budapešť, Bratislava)
-- 🚌 4 autobusy
-- 🗺️ 5 tras s zastávkami
-- 🎫 3 naplánované jízdy
+Profil `demo` povolí `data.sql` i `DatabaseSeeder`; v produkci se nesmí používat.
 
 ### 🧪 Krok 6: Testování API
 
@@ -275,9 +285,9 @@ curl -X POST http://localhost:8081/api/auth/login \
 **Odpověď:**
 ```json
 {
-  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "accessToken": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
   "tokenType": "Bearer",
-  "expiresIn": 86400000
+  "expiresIn": 43200000
 }
 ```
 
@@ -297,14 +307,14 @@ V adresáři `postman/` najdete připravenou kolekci s ukázkovými požadavky.
 Pro kompletní kontejnerizované prostředí:
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 
 ### ✅ Spuštění testů
 
 ```bash
 # Unit + integrační testy s Testcontainers
-mvn test
+./mvnw test
 ```
 
 > [!TIP]
@@ -333,6 +343,10 @@ mvn test
 
 #### ✅ JWT autentizace (io.jsonwebtoken)
 
+Implementace používá RS256: backend podepisuje externě připojeným privátním
+RSA klíčem, ověřuje odpovídajícím veřejným klíčem a standardně vydává tokeny na
+12 hodin.
+
 **Výhody:**
 - ✔️ Stateless autentizace (snadná škálovatelnost)
 - ✔️ Token obsahuje všechny potřebné informace
@@ -341,7 +355,7 @@ mvn test
 **Nevýhody:**
 - ⚠️ Nutnost řešit obnovu tokenů (refresh tokens)
 - ⚠️ Složitější revokace tokenů
-- ⚠️ Kompromitace tajného klíče = všechny tokeny zneplatněny
+- ⚠️ Kompromitace privátního klíče vyžaduje rotaci páru a zneplatnění tokenů
 
 **Zkušenost:** Implementace JWT filtru byla náročnější, než jsem čekal - musel jsem řešit správné pořadí Security filter chain.
 
@@ -350,7 +364,7 @@ mvn test
 **Výhody:**
 - ✔️ Minimální boilerplate kód
 - ✔️ Named Queries pro čitelnost
-- ✔️ Automatické generování schématu
+- ✔️ Validace mapování proti schématu spravovanému Flyway
 
 **Nevýhody:**
 - ⚠️ N+1 problém u lazy loading → `@EntityGraph`
@@ -366,10 +380,13 @@ mvn test
 - ✔️ Automatické aplikování migrací
 
 **Nevýhody:**
-- ⚠️ Konflikt s `spring.jpa.hibernate.ddl-auto=create`
-- ⚠️ Circular dependency s `entityManagerFactory`
+- ⚠️ Migrace vyžadují dopřednou kompatibilitu a databázový backup
+- ⚠️ Automatický rollback není součástí běžného nasazení
 
-**Řešení:** Ve vývojovém prostředí jsem Flyway vypnul a používám pouze `data.sql`.
+**Aktuální řešení:** Flyway je zapnutý ve všech runtime prostředích a je jediným
+vlastníkem schématu. Hibernate používá `ddl-auto=validate`. `data.sql` se spouští
+pouze s profilem `demo`; produkční start proto nemění schéma mimo verzované
+migrace.
 
 #### ✅ Testcontainers
 
@@ -437,29 +454,27 @@ String hash = encoder.encode("password123");
 
 #### 🔴 Problém 3: Flyway Circular Dependency
 
-**Situace:**
+**Historická situace:**
 
 ```
 IllegalStateException: Circular dependency
 flyway -> entityManagerFactory -> dataSource -> flyway
 ```
 
-**Řešení:**
-
-```properties
-spring.flyway.enabled=false
-```
-
-A přejmenování `db/migration` → `db/migration_disabled`.
+**Současné řešení:** Migrační soubory jsou v `db/migration`, Flyway je zapnutý a
+Hibernate schéma pouze validuje. Starší instalace se bezpečně baselineují na V1.
 
 #### 🔴 Problém 4: Testy padaly kvůli Flyway
 
-**Řešení v `application-test.properties`:**
+**Řešení v `src/test/resources/application.properties`:**
 
 ```properties
 spring.flyway.enabled=false
 spring.jpa.hibernate.ddl-auto=create-drop
 ```
+
+Testovací profil proto ověřuje aplikační vrstvu nad čistým schématem vytvořeným
+Hibernate, ale aktuálně neověřuje produkční Flyway řetězec.
 
 ### 4.3 Co bych udělal jinak
 

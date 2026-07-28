@@ -27,9 +27,10 @@ A demo user is available for testing:
 11. [API Endpoints](#api-endpoints)
 12. [Testing](#testing)
 13. [Layered Architecture of Backend Core](#layered-architecture-of-backend-core)
-14. **[!!! Incoming Architecture Change](#incoming-architecture-change)**
-15. [Screenshots](#screenshots)
-16. [Authors](#authors)
+14. [Current Architecture and Roadmap](#current-architecture-and-roadmap)
+15. [Operations](#operations)
+16. [Screenshots](#screenshots)
+17. [Authors](#authors)
 
 ---
 
@@ -51,7 +52,7 @@ This project is built around a live, complex search and booking algorithm for tr
 | **Spring Security** | 6.x | JWT authentication & authorization |
 | **JPA / Hibernate** | 6.6 | ORM with native PostgreSQL enum support |
 | **PostgreSQL** | 15 | Primary database |
-| **Flyway** | 11.x | Database migrations (prepared) |
+| **Flyway** | 11.x | Versioned database schema migrations |
 | **Lombok** | 1.18 | Boilerplate reduction |
 | **JUnit 5 + Mockito** | 5.12 | Unit testing |
 | **Testcontainers** | 1.21 | Integration tests with real PostgreSQL |
@@ -70,7 +71,7 @@ This project is built around a live, complex search and booking algorithm for tr
 ## Project Structure
 
 ```
-Omnibus-frontend/
+nss/
 ├── src/main/java/cz/cvut/ear/bus2holiday/
 │   ├── config/              # Security, CORS, JWT filter configuration
 │   ├── controller/          # REST controllers
@@ -82,12 +83,14 @@ Omnibus-frontend/
 │   ├── exception/           # Global exception handling (GlobalExceptionHandler)
 │   ├── model/               # JPA entities (Reservation, ReservationPassenger, Terminal...)
 │   │   └── enums/           # Enumerations (UserRole, TripStatus, BusStatus, ...)
-│   ├── security/            # JWT provider, SecurityUtils, UserDetailsService
+│   ├── security/            # RS256 issuer/verifier, SecurityUtils, UserDetailsService
 │   ├── service/             # Business logic layer
 │   └── utils/               # Utility helpers
 ├── src/main/resources/
-│   ├── application.properties    # Main configuration
-│   └── data.sql                  # Initial seed data (runs on startup)
+│   ├── application.yml           # Main runtime configuration
+│   ├── application-demo.yml      # Explicit opt-in for synthetic demo data
+│   ├── db/migration/             # Flyway schema history
+│   └── data.sql                  # Demo-only base data
 ├── src/test/                     # Backend tests
 │   ├── java/.../                 # Integration & unit tests (Testcontainers)
 │   └── resources/                # Test-specific properties
@@ -116,9 +119,10 @@ Omnibus-frontend/
 ## Getting Started and Local Development
 
 ### Prerequisites
-- **Java 21+**
-- **Node.js 18+**
-- **Docker** (recommended) or a local PostgreSQL 15 instance
+- **Java 21**
+- **Node.js `^20.19.0` or `>=22.12.0`**
+- **Docker with the Compose plugin** (recommended) or a local PostgreSQL 15 instance
+- **OpenSSL** for generating a local JWT keypair
 
 ---
 
@@ -127,9 +131,27 @@ Omnibus-frontend/
 Starts PostgreSQL + the Spring Boot app in one command:
 
 ```bash
-docker-compose up --build
+mkdir -p .local/keys
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+  -out .local/keys/jwt-private.pem
+openssl pkey -in .local/keys/jwt-private.pem -pubout \
+  -out .local/keys/jwt-public.pem
+chmod 0600 .local/keys/jwt-private.pem
+
+cat > .env <<'EOF'
+POSTGRES_DB=appdb
+POSTGRES_USER=app
+POSTGRES_PASSWORD=replace-with-a-random-local-password
+JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
+JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
+EOF
+
+docker compose up --build
 # Backend: http://localhost:8080
 ```
+
+The `.env` and `.local/` paths are ignored by Git. Compose mounts the PEM files as
+read-only secrets; no signing key is included in the image or application JAR.
 
 ---
 
@@ -144,12 +166,15 @@ CREATE DATABASE bus2holiday;
 
 #### 2. Backend Config & Run
 
-Configure `src/main/resources/application.properties`:
-```properties
-spring.datasource.url=jdbc:postgresql://localhost:5432/bus2holiday
-spring.datasource.username=YOUR_USER
-spring.datasource.password=YOUR_PASSWORD
-jwt.secret=YOUR_SECRET_KEY_MIN_32_CHARS
+Configure the process environment. JWT values are Spring resource locations, not inline
+key material:
+
+```bash
+export SPRING_DATASOURCE_URL='jdbc:postgresql://localhost:5432/bus2holiday'
+export SPRING_DATASOURCE_USERNAME='YOUR_USER'
+export SPRING_DATASOURCE_PASSWORD='YOUR_PASSWORD'
+export JWT_PRIVATE_KEY="file:$PWD/.local/keys/jwt-private.pem"
+export JWT_PUBLIC_KEY="file:$PWD/.local/keys/jwt-public.pem"
 ```
 
 Then run:
@@ -158,49 +183,39 @@ Then run:
 # Backend: http://localhost:8081
 ```
 
-On first startup, Hibernate auto-creates all tables and enum types, then `data.sql` seeds the initial data.
-
-**Default seed accounts** (from `data.sql`):
-| Email | Password | Role |
-|---|---|---|
-| `admin@bus2holiday.com` | `password` | Admin |
-| `john@example.com` | `password` | User |
-| `driver@example.com` | `password` | Driver |
+Flyway owns the schema and runs all pending migrations before Hibernate validates the
+mapping. The default profile does not load demo records. To explicitly create the large
+synthetic dataset, add `SPRING_PROFILES_ACTIVE=demo`; this enables both `data.sql` and
+`DatabaseSeeder` and must not be used in production.
 
 #### 3. Frontend Setup & Run
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 # Frontend: http://localhost:5173
 ```
 
 ---
 
-### Option C — Production Deployment (Vercel & Railway)
+### Option C — GitLab CI and k3s Deployment
 
-The application is deployed live using a hybrid cloud setup:
-- **Frontend client:** Hosted on **Vercel** ([omnibus-frontend.vercel.app](https://omnibus-frontend.vercel.app/)).
-- **Backend & Database:** Hosted on **Railway** (Spring Boot + PostgreSQL).
+The repository's production path builds the backend image in GitLab CI, tags the
+deployment with the exact commit SHA, and applies the manifests in `k8s/` to the
+single-node k3s environment. The frontend pipeline independently lints, audits, and
+builds the Vite client; the live client is hosted on Vercel. Set the required
+`VITE_API_BASE_URL` Vercel project environment variable to the public backend API URL
+(including `/api`). Direct production builds fail instead of silently targeting the
+frontend origin when this value is missing. Merge-request CI uses a non-routable
+`.invalid` URL only to validate the build; set an unprotected, environment-scoped
+GitLab variable if its frontend artifact will be deployed.
 
-#### 1. Backend & Database (Railway)
-1. **Create a project** on Railway and provision a **PostgreSQL** database service.
-2. **Deploy the backend** by linking the repository. Railway will detect the `Dockerfile` at the root and deploy the Java Spring Boot service.
-3. Configure the following environment variables in the Railway service:
-   - `PORT`: Configured dynamically by Railway (typically maps to `8080` internally).
-   - `SPRING_DATASOURCE_URL`: Automatic connection string injection (e.g., `jdbc:postgresql://<host>:<port>/<dbname>`).
-   - `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`: Database credentials.
-   - `JWT_SECRET` / `jwt.secret`: A minimum 32-character secret key for JWT signature validation.
-
-#### 2. Frontend Client (Vercel)
-1. **Deploy a new project** on Vercel, targeting the `frontend` subdirectory of the repository.
-2. Set the build directory options:
-   - **Framework Preset:** Vite
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-3. Configure the following environment variable:
-   - `VITE_API_BASE_URL`: Set to the public URL of your Railway backend service (e.g., `https://omnibus-frontend-production.up.railway.app/api`).
+The deploy job requires protected GitLab variables for kubeconfig, database
+credentials, both base64-encoded RSA PEM files, the ingress hostname, and the
+cert-manager ClusterIssuer. It validates every required value before changing the
+cluster. See [Operations](docs/OPERATIONS.md) for the complete variable list,
+rollout procedure, backup, rollback, and key rotation.
 
 ---
 
@@ -240,7 +255,7 @@ The application is deployed live using a hybrid cloud setup:
 ### My Reservations & Boarding Pass
 - **Reservation lists:** The page shows upcoming and past bookings in `CONFIRMED`, `EXPIRED`, or `COMPLETED` statuses. Un-boarded trips automatically expire.
 - **Ticket Cancellation:** Active upcoming bookings can be cancelled, instantly releasing the reserved seats back into the database.
-- **Printable Boarding Pass:** "Show Ticket" opens a printable boarding pass detailing terminals, platforms, times, driver name, vehicle model/license plate, passenger seat details, and unique passenger QR codes (encoding booking reference, seat number, and passenger name).
+- **Printable Boarding Pass:** "Show Ticket" opens a printable boarding pass detailing terminals, platforms, times, driver name, vehicle model/license plate, passenger seat details, and unique passenger QR codes (encoding only the booking reference and stable seat number).
 
 ### Layout Responsiveness
 - All pages adapt to various screens (e.g., vertical search layout, headers collapsing into dropdown avatar menus, grid cards reorganizing on mobile).
@@ -251,7 +266,7 @@ The application is deployed live using a hybrid cloud setup:
 
 ### Live Search & Seat Booking Logic (NSS/EAR)
 - **Real-Time Segment Availability:** Searches perform live, un-cached queries across routes (`Route`), trips (`Trip`), and bookings. Calculates segment-level vacancy by evaluating `Reservation` and `ReservationPassenger` entities (replacing obsolete BookedSegments).
-- **Dynamic Surcharges:**Surcharges are calculated dynamically based on time of day, international borders, and premium panoramic seats.
+- **Dynamic Surcharges:** Surcharges are calculated dynamically based on time of day, international borders, and premium panoramic seats.
 - **Pre-Generated Routes & Occupancy:** The database contains 53 pre-generated routes across Europe with regular schedules for six months and millions of pre-loaded segment bookings. Occupancy ranges from 25% for trips 6 months out to 80% for current-week trips.
 - **Immediate Currency Updates:** Changing the preferred currency in the header immediately updates the database (`preferred_currency` column on User) and recalculates all prices site-wide.
 - **Advisory locking:** Prevents double-booking under concurrent load by holding PostgreSQL transaction-level advisory locks (`pg_advisory_xact_lock`) on the combination of trip ID and seat number.
@@ -260,7 +275,10 @@ The application is deployed live using a hybrid cloud setup:
 
 ## Security
 
-- **JWT tokens** — stateless authentication, 24h expiration
+- **RS256 JWT tokens** — the backend signs with an externally supplied RSA private
+  key and verifies with the matching public key; the default expiration is 12 hours
+- **External key material** — production PEM files are mounted at runtime and never
+  packaged in the JAR or container image
 - **RBAC** — `user`, `driver`, `admin` roles via `@PreAuthorize`
 - **Method-level security** on all controllers
 - **CORS** — configured for `http://localhost:*` and Vercel domains
@@ -328,6 +346,8 @@ The application is deployed live using a hybrid cloud setup:
 - **Testcontainers** — each test suite spins up an isolated PostgreSQL 15 container
 - `TestContainerConfig` — shared abstract base class with a single static container instance
 - `ddl-auto=create-drop` in test profile — clean schema on every context load
+- Flyway is intentionally disabled in the current test profile, so these tests do
+  not validate the production migration chain
 - `preparedStatementCacheQueries=0` — prevents PostgreSQL cached plan errors across contexts
 - **`@Transactional`** on all test classes — automatic rollback after each test
 
@@ -361,25 +381,46 @@ The application is deployed live using a hybrid cloud setup:
 
 ---
 
-## Incoming Architecture Change
+## Current Architecture and Roadmap
 
 ![Component Diagram - microservices, Caffeine in-memory cache](Component%20Diagram%20-%20microservices,%20Caffeine%20in-memory%20cache.jpg)
 
 ![Component Diagram - microservices, Redis centralized cache](Component%20Diagram%20-%20microservices,%20Redis%20centralized%20cache.jpg)
 
-To be implemented:
+The current deployable system is a Spring Boot modular monolith with a React SPA,
+PostgreSQL, Caffeine-backed caches, RS256 authentication, and manifests for a
+single-node k3s deployment. The diagrams above describe alternative future
+microservice/cache topologies; they are roadmap material, not the current runtime.
+
+Already implemented:
+
+- **Caffeine caching:** In-process caches support frequently read reference data and
+  are reloaded by the backend scheduler.
+- **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the backend,
+  PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
+- **Asymmetric authentication:** RS256 signing and verification use externally
+  mounted PEM files.
+
+Roadmap:
+
 - **Indirect connections:** Multi-trip bookings with transfers in a single ticket, utilizing a graph algorithm for optimal path selection.
 - **Driver interface and state machine:** A dedicated driver interface backed by a finite state machine (FSM) to manage the trip execution flow.
 - **Admin interface:** An administrative dashboard with sophisticated business logic for managing routes, schedules, buses, and driver allocations.
 - **Microservice decomposition:** Extracting payment and notification features into separate microservices to isolate external dependencies (such as payment gateway and SMTP server). The payment service will feature a dedicated database schema. Inter-service communication will be handled asynchronously using assigned Kafka topics to implement an event-driven design.
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
-- **Caching & CDC chain:** Caching static and semi-static data (Terminals, RouteStops, and Trips) to optimize our most computationally expensive use case: Trip Search. With an estimated cache size of 15,000 records and approximately 900 cache invalidation operations per day, cache consistency will be maintained via a Change Data Capture (CDC) pipeline utilizing Debezium and designated Kafka topic. Cache TTL will be set to 12/24 hours. The first diagram below displays the architecture using a Caffeine in-memory cache. Alternatively, the second diagram shows a centralized Redis cache with a separate cache worker. These two approaches will be benchmarked and compared; we hypothesize that Caffeine will show higher performance in this specific scenario due to the absence of network latency and the relatively low volume of stored data.
+- **Caching & CDC chain:** Benchmark the current Caffeine approach against a centralized Redis cache and evaluate Debezium/Kafka invalidation for future independently deployed services.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
-- **Lightweight Kubernetes orchestration (k3s):** Deploying the modular system using k3s for orchestrating the services on a single VM instance.
-- **Asymmetric cryptography & Zero-Trust security:** Transitioning to asymmetric token signature validation (RS256) where the Auth service signs JWTs with a private key, and all other microservices independently validate them using the public key, establishing a Zero-Trust architecture at the HTTP boundary.
 - **Distributed logging & observability:** Integrating a centralized logging pipeline using Fluent Bit (log shipping), Elasticsearch (log database), and Kibana UI (visualization), along with implementing structured console log outputs in controllers and services.
 - **Custom API Gateway:** Developing a lightweight, custom API Gateway deployed outside the k3s cluster to handle edge public-key JWT validation (this procedure will remain included in every microservice though) and inject a unique `Trace ID` into each request header for end-to-end tracing through the system components.
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.
+
+---
+
+## Operations
+
+Environment variables, key generation, Compose, GitLab CI/CD, k3s health checks,
+backup, rollback, and key rotation are documented in
+[docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ---
 
