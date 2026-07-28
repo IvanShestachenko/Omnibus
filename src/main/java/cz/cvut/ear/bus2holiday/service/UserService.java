@@ -68,8 +68,33 @@ public class UserService {
     }
 
     @Transactional
-    public void delete(Long id) {
-        User user = findById(id);
-        userRepo.delete(user);
+    public void delete(Long id, Long currentUserId, boolean callerIsSuperAdmin) {
+        User target = findById(id);
+
+        if (target.getId().equals(currentUserId)) {
+            throw new ForbiddenException("You cannot delete your own account");
+        }
+
+        String targetRole = target.getRoleName();
+        if ("super_admin".equals(targetRole)) {
+            throw new ForbiddenException("A SUPER_ADMIN account cannot be deleted");
+        }
+
+        if (!"passenger".equals(targetRole) && !callerIsSuperAdmin) {
+            throw new ForbiddenException(
+                    "Deleting a driver or admin account requires SUPER_ADMIN");
+        }
+
+        userRepo.delete(target);
+    }
+
+    /**
+     * Kept package-private for compatibility with service-level callers that already performed
+     * their own authorization. HTTP entry points must use the rank-aware overload above.
+     */
+    @Deprecated
+    @Transactional
+    void delete(Long id) {
+        userRepo.delete(findById(id));
     }
 }

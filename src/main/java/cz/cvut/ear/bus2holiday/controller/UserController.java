@@ -8,6 +8,8 @@ import cz.cvut.ear.bus2holiday.security.SecurityUtils;
 import cz.cvut.ear.bus2holiday.service.AdminService;
 import cz.cvut.ear.bus2holiday.service.UserService;
 
+import jakarta.validation.Valid;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.ResponseEntity;
@@ -49,7 +51,7 @@ public class UserController {
 
     @PutMapping("/{id}")
     public ResponseEntity<UserResponse> updateUser(
-            @PathVariable Long id, @RequestBody UpdateUserRequest request) {
+            @PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
         Long currentUserId = securityUtils.getCurrentUserId();
         boolean isAdmin = securityUtils.hasRole("ROLE_ADMIN");
 
@@ -70,7 +72,9 @@ public class UserController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ROLE_ADMIN')")
     public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
-        userService.delete(id);
+        Long currentUserId = securityUtils.getCurrentUserId();
+        boolean callerIsSuperAdmin = securityUtils.hasRole("ROLE_SUPER_ADMIN");
+        userService.delete(id, currentUserId, callerIsSuperAdmin);
         return ResponseEntity.noContent().build();
     }
 
