@@ -1,5 +1,7 @@
 package cz.cvut.ear.bus2holiday.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import cz.cvut.ear.bus2holiday.dao.TripRepository;
 import cz.cvut.ear.bus2holiday.dao.RouteRepository;
 import cz.cvut.ear.bus2holiday.exception.ResourceNotFoundException;
@@ -26,10 +28,13 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 
 @Service
 @Transactional(readOnly = true)
 public class TripService {
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final TripRepository tripRepository;
     private final RouteRepository routeRepository;
@@ -150,6 +155,11 @@ public class TripService {
             LocalDate date,
             Integer passengers) {
 
+        int requiredSeats = passengers == null ? 1 : passengers;
+        if (requiredSeats < 1 || requiredSeats > 20) {
+            throw new IllegalArgumentException("Passenger count must be between 1 and 20");
+        }
+
         LocalDate today = LocalDate.now(java.time.ZoneId.of("Europe/Prague"));
         boolean isToday = date.equals(today);
 
@@ -180,7 +190,8 @@ public class TripService {
                     candidateTrips,
                     queryFromTerminalId, queryFromCity,
                     queryToTerminalId, queryToCity,
-                    actualTime, endOfTodayMidnight);
+                    actualTime, endOfTodayMidnight,
+                    requiredSeats);
 
             results.addAll(todayResults);
 
@@ -191,7 +202,8 @@ public class TripService {
                         candidateTrips,
                         queryFromTerminalId, queryFromCity,
                         queryToTerminalId, queryToCity,
-                        endOfTodayMidnight, endOfTomorrowMidnight);
+                        endOfTodayMidnight, endOfTomorrowMidnight,
+                        requiredSeats);
                 results.addAll(tomorrowResults);
             } else {
                 // Output tomorrow's options only up to actual time tomorrow
@@ -199,7 +211,8 @@ public class TripService {
                         candidateTrips,
                         queryFromTerminalId, queryFromCity,
                         queryToTerminalId, queryToCity,
-                        endOfTodayMidnight, actualTime.plusDays(1));
+                        endOfTodayMidnight, actualTime.plusDays(1),
+                        requiredSeats);
                 results.addAll(tomorrowResults);
             }
         } else {
@@ -208,7 +221,8 @@ public class TripService {
                     candidateTrips,
                     queryFromTerminalId, queryFromCity,
                     queryToTerminalId, queryToCity,
-                    startOfTodayMidnight, endOfTodayMidnight);
+                    startOfTodayMidnight, endOfTodayMidnight,
+                    requiredSeats);
 
             results.addAll(queryDateResults);
 
@@ -219,7 +233,8 @@ public class TripService {
                         candidateTrips,
                         queryFromTerminalId, queryFromCity,
                         queryToTerminalId, queryToCity,
-                        endOfTodayMidnight, endOfTomorrowMidnight);
+                        endOfTodayMidnight, endOfTomorrowMidnight,
+                        requiredSeats);
                 results.addAll(nextDayResults);
             }
         }
@@ -232,7 +247,8 @@ public class TripService {
             List<Trip> candidateTrips,
             Long queryFromTerminalId, String queryFromCity,
             Long queryToTerminalId, String queryToCity,
-            OffsetDateTime startRange, OffsetDateTime endRange) {
+            OffsetDateTime startRange, OffsetDateTime endRange,
+            int requiredSeats) {
         List<TripResponse> results = new ArrayList<>();
         for (Trip trip : candidateTrips) {
             List<RouteStop> stops = trip.getRoute().getStops();
@@ -328,15 +344,15 @@ public class TripService {
 
             Set<String> allSeats = new HashSet<>();
             try {
-                com.fasterxml.jackson.databind.JsonNode rootNode = new com.fasterxml.jackson.databind.ObjectMapper().readTree(bus.getSeatLayout());
-                com.fasterxml.jackson.databind.JsonNode categories = rootNode.path("categories");
+                JsonNode rootNode = OBJECT_MAPPER.readTree(bus.getSeatLayout());
+                JsonNode categories = rootNode.path("categories");
                 if (categories.isObject()) {
-                    java.util.Iterator<String> fieldNames = categories.fieldNames();
+                    Iterator<String> fieldNames = categories.fieldNames();
                     while (fieldNames.hasNext()) {
                         String catName = fieldNames.next();
-                        com.fasterxml.jackson.databind.JsonNode seatsNode = categories.path(catName);
+                        JsonNode seatsNode = categories.path(catName);
                         if (seatsNode.isArray()) {
-                            for (com.fasterxml.jackson.databind.JsonNode seat : seatsNode) {
+                            for (JsonNode seat : seatsNode) {
                                 allSeats.add(seat.asText());
                             }
                         }
@@ -356,7 +372,7 @@ public class TripService {
                     int rows = 14;
                     int seatsPerRow = 4;
                     try {
-                        com.fasterxml.jackson.databind.JsonNode rootNode = new com.fasterxml.jackson.databind.ObjectMapper().readTree(bus.getSeatLayout());
+                        JsonNode rootNode = OBJECT_MAPPER.readTree(bus.getSeatLayout());
                         if (rootNode.has("rows")) rows = rootNode.get("rows").asInt();
                         if (rootNode.has("seatsPerRow")) seatsPerRow = rootNode.get("seatsPerRow").asInt();
                     } catch (Exception e) {}
@@ -388,6 +404,9 @@ public class TripService {
 
             List<String> availableList = new ArrayList<>(allSeats);
             availableList.removeAll(occupiedSeats);
+            if (availableList.size() < requiredSeats) {
+                continue;
+            }
 
             // Sort natural/alphabetic order
             availableList.sort((s1, s2) -> {
