@@ -88,16 +88,23 @@ src/
 
 ## Local Development Setup
 
+Requires Node.js `^20.19.0` or `>=22.12.0`.
+
 ```bash
 # 1. Install dependencies
-npm install
+npm ci
 
-# 2. Configure environment variables (.env)
-VITE_API_BASE_URL="https://omnibus-frontend-production.up.railway.app/api"
+# 2. Configure environment variables (.env.local)
+VITE_API_BASE_URL="http://localhost:8081/api"
 
 # 3. Launch development server
 npm run dev
 ```
+
+Production builds require `VITE_API_BASE_URL` to be set to the public backend URL,
+including the `/api` suffix. Configure it in every Vercel deployment environment; the
+build intentionally fails when it is absent. Merge-request CI supplies a non-routable
+`.invalid` value for static build validation only.
 
 ---
 
@@ -149,7 +156,7 @@ This file describes the project's goal, motivation, tech stack, and structural d
   - [src/utils/oopPatterns.ts](src/utils/oopPatterns.ts) — Classical JavaScript prototypical inheritance demo. Defines `BaseTicket` constructor, places methods on its prototype, creates inheriting constructor `BusTicket` via `Object.create(BaseTicket.prototype)`, and exports under a namespace object `OmnibusOOP`.
   - [src/App.tsx](src/App.tsx#L74-L84) — Mounts a test instance of `BusTicket` on startup and outputs verification logs to the developer console.
 - **JS Framework Usage:**
-  - Built entirely on React 18, utilizing modern hooks (`useState`, `useEffect`, `useContext`, `useRef`, `useMemo`).
+  - Built entirely on React 19, utilizing modern hooks (`useState`, `useEffect`, `useContext`, `useRef`, `useMemo`).
 - **Advanced JS Web APIs:**
   - **File API:** [src/pages/RegisterPage.tsx](src/pages/RegisterPage.tsx#L127-L162) — uses `FileReader.readAsDataURL()` to preview uploaded images client-side.
   - **Drag & Drop API:** [src/pages/RegisterPage.tsx](src/pages/RegisterPage.tsx#L165-L178) — attaches dragenter, dragover, dragleave, and drop event handlers on the avatar upload zone.
@@ -193,4 +200,3 @@ Below are screenshots showcasing the interface and workflows of the Omnibus clie
 ## Author
 
 **Ivan Shestachenko, 2026, B0B39KAJ @ FEE CTU**
-
