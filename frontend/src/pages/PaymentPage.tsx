@@ -9,6 +9,7 @@ export const PaymentPage: React.FC = () => {
   const [countdown, setCountdown] = useState(15);
   const [processing, setProcessing] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(true);
+  const [paymentUnavailable, setPaymentUnavailable] = useState(false);
   const [tripId, setTripId] = useState<number | null>(null);
   const [error, setError] = useState('');
 
@@ -29,6 +30,7 @@ export const PaymentPage: React.FC = () => {
       }, 1600);
     } catch {
       setError('An error occurred while confirming payment. Please check your reservations.');
+      setPaymentUnavailable(true);
       setProcessing(false);
     }
   }, [processing, reservationId, tripId, navigate]);
@@ -47,9 +49,16 @@ export const PaymentPage: React.FC = () => {
           navigate('/reservations', { replace: true });
           return;
         }
+        if (status !== 'pending') {
+          setError(`This reservation is ${status} and can no longer be paid.`);
+          setPaymentUnavailable(true);
+          setCheckingStatus(false);
+          return;
+        }
         setCheckingStatus(false);
       } catch {
         setError('Failed to verify reservation status. Please check your reservations.');
+        setPaymentUnavailable(true);
         setCheckingStatus(false);
       }
     };
@@ -58,7 +67,7 @@ export const PaymentPage: React.FC = () => {
   }, [reservationId, navigate]);
 
   useEffect(() => {
-    if (checkingStatus) return;
+    if (checkingStatus || paymentUnavailable) return;
 
     if (countdown <= 0) {
       setTimeout(() => {
@@ -72,7 +81,7 @@ export const PaymentPage: React.FC = () => {
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [countdown, checkingStatus, handleCompletePayment]);
+  }, [countdown, checkingStatus, paymentUnavailable, handleCompletePayment]);
 
   if (checkingStatus) {
     return (
@@ -81,6 +90,26 @@ export const PaymentPage: React.FC = () => {
           <div className="payment-content-wrapper">
             <h1 className="payment-title">Checking Status</h1>
             <p className="payment-info-text">Please wait while we check your reservation status...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (paymentUnavailable) {
+    return (
+      <div className="payment-page">
+        <div className="payment-container">
+          <div className="payment-content-wrapper">
+            <h1 className="payment-title">Payment Unavailable</h1>
+            <div className="payment-error">{error}</div>
+            <button
+              type="button"
+              className="payment-skip-btn"
+              onClick={() => navigate('/reservations', { replace: true })}
+            >
+              View Reservations
+            </button>
           </div>
         </div>
       </div>
@@ -156,7 +185,6 @@ export const PaymentPage: React.FC = () => {
 };
 
 export default PaymentPage;
-
 
 
 
