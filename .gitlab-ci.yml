@@ -4,22 +4,31 @@ stages:
   - docker
   - deploy
 
+workflow:
+  auto_cancel:
+    on_new_commit: conservative
+
+default:
+  interruptible: true
+
 variables:
-  MAVEN_CLI_OPTS: "-B -e -U"
-  TESTCONTAINERS_CHECKS_DISABLE: "true"
+  MAVEN_CLI_OPTS: "-B -e --no-transfer-progress"
   MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
-  POSTGRES_DB: bus2holiday
-  POSTGRES_USER: thera
-  POSTGRES_PASSWORD: 1702
+  MAVEN_USER_HOME: "$CI_PROJECT_DIR/.m2"
+  NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/frontend/.npm"
+  TESTCONTAINERS_CHECKS_DISABLE: "true"
+  TESTCONTAINERS_RYUK_DISABLED: "true"
   DOCKER_HOST: tcp://docker:2375
   DOCKER_TLS_CERTDIR: ""
-  TESTCONTAINERS_RYUK_DISABLED: "true"
 
 cache:
+  key: "$CI_COMMIT_REF_SLUG"
   paths:
     - .m2/repository
+    - .m2/wrapper
+    - frontend/.npm
 
-test:
+backend-test:
   stage: test
   image: maven:3.9.9-eclipse-temurin-21
   services:
@@ -27,80 +36,132 @@ test:
       alias: docker
       command: ["--tls=false"]
   before_script:
-    - apt-get update && apt-get install -y docker.io || true
+    - apt-get update
+    - apt-get install -y --no-install-recommends docker.io
+    - chmod 0755 mvnw
   script:
-    - mvn $MAVEN_CLI_OPTS test
+    - ./mvnw $MAVEN_CLI_OPTS test
   artifacts:
+    when: always
     reports:
       junit: target/surefire-reports/TEST-*.xml
 
-build:
+frontend-lint:
+  stage: test
+  image: node:22.14.0-alpine
+  before_script:
+    - cd frontend
+    - npm ci --no-audit --no-fund
+  script:
+    - npm run lint
+
+frontend-audit:
+  stage: test
+  image: node:22.14.0-alpine
+  script:
+    - cd frontend
+    - npm run audit:prod
+
+backend-build:
   stage: build
   image: maven:3.9.9-eclipse-temurin-21
+  before_script:
+    - chmod 0755 mvnw
   script:
-    - mvn $MAVEN_CLI_OPTS package -DskipTests
+    - ./mvnw $MAVEN_CLI_OPTS package -DskipTests
   artifacts:
     paths:
       - target/*.jar
+    expire_in: 1 week
+
+frontend-build:
+  stage: build
+  image: node:22.14.0-alpine
+  before_script:
+    - cd frontend
+    - npm ci --no-audit --no-fund
+  script:
+    - 'export VITE_API_BASE_URL="${VITE_API_BASE_URL:-https://ci-build.invalid/api}"'
+    - npm run build
+  artifacts:
+    paths:
+      - frontend/dist
     expire_in: 1 week
 
 docker-build:
   stage: docker
   image: docker:25.0.3
   services:
-    - docker:25.0.3-dind
+    - name: docker:25.0.3-dind
+      alias: docker
+      command: ["--tls=false"]
   script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
-    - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA .
-    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
-    - |
-      if [ "$CI_COMMIT_BRANCH" == "$CI_DEFAULT_BRANCH" ]; then
-        docker tag $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA $CI_REGISTRY_IMAGE:latest
-        docker push $CI_REGISTRY_IMAGE:latest
-      fi
+    - test -n "$CI_REGISTRY"
+    - test -n "$CI_REGISTRY_IMAGE"
+    - test -n "$CI_REGISTRY_USER"
+    - test -n "$CI_REGISTRY_PASSWORD"
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+    - docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:latest"
+    - docker push "$CI_REGISTRY_IMAGE:latest"
   only:
     - main
 
 deploy-k3s:
   stage: deploy
   image: alpine/k8s:1.30.0
+  interruptible: false
+  resource_group: k3s-production
   before_script:
     - apk add --no-cache gettext
   script:
-    - mkdir -p ~/.kube
     - |
-      if [ -z "$KUBE_CONFIG" ]; then
-        echo "FATAL: KUBE_CONFIG is empty in this job's environment."
-        echo "Check: variable Type must be 'Variable' (not 'File'), and if"
-        echo "it's marked Protected, this pipeline's ref must count as protected"
-        echo "(MR pipelines often don't) - try un-protecting it as a test."
-        exit 1
-      fi
-    - echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
-    - export KUBECONFIG=$HOME/.kube/config
-    - 'echo "Decoded kubeconfig size: $(wc -c < ~/.kube/config) bytes"'
-    - kubectl config view -o jsonpath='{.clusters[0].cluster.server}'
-    - kubectl config current-context
-    - export CI_REGISTRY_IMAGE
-    - export DB_USER
-    - export DB_PASSWORD
-    - export JWT_PRIVATE_KEY_B64
-    - export JWT_PUBLIC_KEY_B64
-    - kubectl apply -f k8s/namespace.yaml
-    - |
+      set -eu
+
+      : "${KUBE_CONFIG:?KUBE_CONFIG is required}"
+      : "${DB_USER:?DB_USER is required}"
+      : "${DB_PASSWORD:?DB_PASSWORD is required}"
+      : "${JWT_PRIVATE_KEY_B64:?JWT_PRIVATE_KEY_B64 is required}"
+      : "${JWT_PUBLIC_KEY_B64:?JWT_PUBLIC_KEY_B64 is required}"
+      : "${INGRESS_HOST:?INGRESS_HOST is required}"
+      : "${TLS_CLUSTER_ISSUER:?TLS_CLUSTER_ISSUER is required}"
+      : "${CI_REGISTRY:?CI_REGISTRY is required}"
+      : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is required}"
+      : "${CI_REGISTRY_USER:?CI_REGISTRY_USER is required}"
+      : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD is required}"
+      : "${CI_COMMIT_SHA:?CI_COMMIT_SHA is required}"
+
+      printf '%s' "$JWT_PRIVATE_KEY_B64" | base64 -d >/dev/null
+      printf '%s' "$JWT_PUBLIC_KEY_B64" | base64 -d >/dev/null
+
+      mkdir -p "$CI_PROJECT_DIR/.kube"
+      printf '%s' "$KUBE_CONFIG" | base64 -d >"$CI_PROJECT_DIR/.kube/config"
+      chmod 0600 "$CI_PROJECT_DIR/.kube/config"
+      export KUBECONFIG="$CI_PROJECT_DIR/.kube/config"
+
+      kubectl config current-context
+      kubectl apply -f k8s/namespace.yaml
+
       kubectl create secret docker-registry gitlab-registry \
         --docker-server="$CI_REGISTRY" \
         --docker-username="$CI_REGISTRY_USER" \
         --docker-password="$CI_REGISTRY_PASSWORD" \
         -n omnibus --dry-run=client -o yaml | kubectl apply -f -
-    - envsubst < k8s/db-secret.template.yaml | kubectl apply -f -
-    - envsubst < k8s/jwt-secret.template.yaml | kubectl apply -f -
-    - kubectl apply -f k8s/backend-config.yaml
-    - kubectl apply -f k8s/postgres-statefulset.yaml
-    - envsubst < k8s/backend-deployment.yaml | kubectl apply -f -
-    - kubectl apply -f k8s/ingress.yaml
-    - kubectl set image deployment/backend backend=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA -n omnibus
-    - kubectl rollout status deployment/backend -n omnibus --timeout=180s
+
+      envsubst '${DB_USER} ${DB_PASSWORD}' \
+        <k8s/db-secret.template.yaml | kubectl apply -f -
+      envsubst '${JWT_PRIVATE_KEY_B64} ${JWT_PUBLIC_KEY_B64}' \
+        <k8s/jwt-secret.template.yaml | kubectl apply -f -
+      kubectl apply -f k8s/backend-config.yaml
+      kubectl apply -f k8s/postgres-statefulset.yaml
+      kubectl rollout status statefulset/postgres -n omnibus --timeout=180s
+
+      envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
+        <k8s/backend-deployment.yaml | kubectl apply -f -
+      envsubst '${INGRESS_HOST} ${TLS_CLUSTER_ISSUER}' \
+        <k8s/ingress.yaml | kubectl apply -f -
+      kubectl rollout status deployment/backend -n omnibus --timeout=300s
   tags:
     - k3d-local
   only:
