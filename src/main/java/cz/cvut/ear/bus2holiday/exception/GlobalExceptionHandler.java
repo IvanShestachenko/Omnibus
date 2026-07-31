@@ -95,6 +95,12 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("Seat unavailable", ex.getMessage()));
     }
 
+    @ExceptionHandler(ReservationExpiredException.class)
+    public ResponseEntity<ApiError> handleReservationExpired(ReservationExpiredException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("Reservation expired", ex.getMessage()));
+    }
+
     @ExceptionHandler(ForbiddenException.class)
     public ResponseEntity<ApiError> handleForbidden(ForbiddenException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
