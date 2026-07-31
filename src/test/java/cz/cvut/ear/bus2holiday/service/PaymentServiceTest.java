@@ -23,6 +23,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 @ExtendWith(MockitoExtension.class)
@@ -48,11 +50,12 @@ class PaymentServiceTest {
         testReservation.setUser(testUser);
         testReservation.setStatus(ReservationStatus.PENDING);
         testReservation.setTotalAmount(BigDecimal.valueOf(500));
+        testReservation.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
     }
 
     @Test
     void payReservation_WhenValid_ShouldCreatePaymentAndConfirm() {
-        when(reservationRepo.findById(100L)).thenReturn(Optional.of(testReservation));
+        when(reservationRepo.findByIdForUpdate(100L)).thenReturn(Optional.of(testReservation));
         when(paymentRepo.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(reservationRepo.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -64,7 +67,7 @@ class PaymentServiceTest {
         Payment savedPayment = paymentCaptor.getValue();
         assertEquals(PaymentStatus.COMPLETED, savedPayment.getStatus());
         assertEquals(BigDecimal.valueOf(500), savedPayment.getAmount());
-        assertEquals("CZK", savedPayment.getCurrency());
+        assertEquals("EUR", savedPayment.getCurrency());
         assertNotNull(savedPayment.getTransactionId());
 
         assertEquals(ReservationStatus.CONFIRMED, testReservation.getStatus());
@@ -72,7 +75,7 @@ class PaymentServiceTest {
 
     @Test
     void payReservation_WhenNotOwner_ShouldThrowForbidden() {
-        when(reservationRepo.findById(100L)).thenReturn(Optional.of(testReservation));
+        when(reservationRepo.findByIdForUpdate(100L)).thenReturn(Optional.of(testReservation));
 
         assertThrows(ForbiddenException.class, () -> paymentService.payReservation(100L, 999L));
     }
@@ -80,14 +83,14 @@ class PaymentServiceTest {
     @Test
     void payReservation_WhenNotPending_ShouldThrowIllegalState() {
         testReservation.setStatus(ReservationStatus.CONFIRMED);
-        when(reservationRepo.findById(100L)).thenReturn(Optional.of(testReservation));
+        when(reservationRepo.findByIdForUpdate(100L)).thenReturn(Optional.of(testReservation));
 
         assertThrows(IllegalStateException.class, () -> paymentService.payReservation(100L, 1L));
     }
 
     @Test
     void payReservation_WhenNotFound_ShouldThrowNotFound() {
-        when(reservationRepo.findById(999L)).thenReturn(Optional.empty());
+        when(reservationRepo.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
         assertThrows(
                 ReservationNotFoundException.class, () -> paymentService.payReservation(999L, 1L));
