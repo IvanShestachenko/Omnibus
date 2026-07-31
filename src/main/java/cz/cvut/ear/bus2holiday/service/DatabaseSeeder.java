@@ -13,6 +13,7 @@ import cz.cvut.ear.bus2holiday.model.User;
 import cz.cvut.ear.bus2holiday.model.RouteStop;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 
 @Component
+@Profile("demo")
 public class DatabaseSeeder implements CommandLineRunner {
 
     private final RouteRepository routeRepository;
