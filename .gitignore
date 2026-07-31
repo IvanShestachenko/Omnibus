@@ -32,13 +32,19 @@ build/
 
 ### VS Code ###
 .vscode/
-src/main/resources/data.sql
 
-### Secrets - never commit real keys generated for prod CI/CD variables ###
+### Local environment and secrets ###
+.env
+.env.*
+!.env.example
+.local/
 *.pem
 *.pem.b64
 jwt-*-prod*
+!src/test/resources/keys/test-private.pem
+!src/test/resources/keys/test-public.pem
 
 ### GitLab Runner - config.toml carries a persistent auth token, must never land in repo ###
 config.toml
 .runner_system_id
+.kube/

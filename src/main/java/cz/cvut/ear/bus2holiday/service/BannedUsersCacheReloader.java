@@ -6,7 +6,6 @@ import cz.cvut.ear.bus2holiday.dao.UserRepository;
 
 import org.springframework.stereotype.Component;
 
-import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -21,8 +20,6 @@ import java.util.Set;
 @Component
 public class BannedUsersCacheReloader implements CacheReloader {
 
-    private static final int LOOKBACK_DAYS = 2;
-
     private final Cache<Long, Boolean> bannedUsersCache;
     private final UserRepository userRepository;
 
@@ -33,8 +30,7 @@ public class BannedUsersCacheReloader implements CacheReloader {
 
     @Override
     public void reload() {
-        OffsetDateTime since = OffsetDateTime.now().minusDays(LOOKBACK_DAYS);
-        Set<Long> currentlyBanned = new HashSet<>(userRepository.findBannedUserIdsSince(since));
+        Set<Long> currentlyBanned = new HashSet<>(userRepository.findAllBannedUserIds());
 
         currentlyBanned.forEach(id -> bannedUsersCache.put(id, Boolean.TRUE));
 
