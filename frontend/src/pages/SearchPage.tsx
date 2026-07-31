@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
-import { Card, Button, SearchPanel } from '../components/common';
+import { Card, Button } from '../components/common';
+import { SearchPanel } from '../components/common/SearchPanel';
 import { useCurrency } from '../context/CurrencyContext';
 import { useAuth } from '../context/AuthContext';
 import { tripsApi, type TripResponse } from '../api/trips';
