@@ -81,6 +81,26 @@ export JWT_PUBLIC_KEY="file:$PWD/.local/keys/jwt-public.pem"
 ./mvnw spring-boot:run
 ```
 
+Run the API Gateway in another terminal:
+
+```bash
+export JWT_PUBLIC_KEY="file:$PWD/.local/keys/jwt-public.pem"
+export BACKEND_URI='http://localhost:8081'
+./mvnw -f gateway/pom.xml spring-boot:run
+```
+
+The Gateway applies a fixed-window limit to every `/api/**` request except `OPTIONS` requests:
+5,000 requests per client socket IP over five minutes by default. Configure it with
+`GATEWAY_RATE_LIMIT_ENABLED`, `GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW`,
+`GATEWAY_RATE_LIMIT_WINDOW`, and `GATEWAY_RATE_LIMIT_MAX_CLIENTS`. Allowed responses expose the
+limit, remaining quota, and reset time. Requests above the quota return `429 Too Many Requests`
+with the same headers, `Retry-After`, and the request trace ID.
+
+This is deliberately a single-instance teaching implementation. Its state is reset when the
+Gateway restarts, and each Gateway replica owns a separate quota. Keep one Gateway replica until
+the state is moved to Redis. Forwarded client headers are ignored; only the direct socket address
+is trusted until the Ingress and its trusted proxy range are configured together.
+
 The frontend requires Node.js `^20.19.0` or `>=22.12.0`:
 
 ```bash

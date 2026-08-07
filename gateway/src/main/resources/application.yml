@@ -19,6 +19,7 @@ spring:
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  forward-headers-strategy: none
 
 management:
   endpoint:
@@ -29,3 +30,10 @@ management:
     web:
       exposure:
         include: health,info
+
+gateway:
+  rate-limit:
+    enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
+    requests-per-window: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:5000}
+    window: ${GATEWAY_RATE_LIMIT_WINDOW:5m}
+    max-clients: ${GATEWAY_RATE_LIMIT_MAX_CLIENTS:10000}
