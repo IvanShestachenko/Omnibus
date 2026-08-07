@@ -1,7 +1,5 @@
 package cz.cvut.ear.bus2holiday.service;
 
-import com.github.benmanes.caffeine.cache.Cache;
-
 import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.exception.ForbiddenException;
 import cz.cvut.ear.bus2holiday.exception.ResourceNotFoundException;
@@ -19,11 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminService {
 
     private final UserRepository userRepository;
-    private final Cache<Long, Boolean> bannedUsersCache;
 
-    public AdminService(UserRepository userRepository, Cache<Long, Boolean> bannedUsersCache) {
+    public AdminService(UserRepository userRepository) {
         this.userRepository = userRepository;
-        this.bannedUsersCache = bannedUsersCache;
     }
 
     @Transactional
@@ -32,7 +28,6 @@ public class AdminService {
         requireAuthorityOver(target, callerIsSuperAdmin, "Banning");
         target.ban();
         userRepository.save(target);
-        bannedUsersCache.put(targetId, Boolean.TRUE);
     }
 
     @Transactional
@@ -41,7 +36,6 @@ public class AdminService {
         requireAuthorityOver(target, callerIsSuperAdmin, "Unbanning");
         target.unban();
         userRepository.save(target);
-        bannedUsersCache.invalidate(targetId);
     }
 
     private void requireAuthorityOver(User target, boolean callerIsSuperAdmin, String action) {
