@@ -45,6 +45,11 @@ spec:
             - secretRef:
                 name: omnibus-db-secret
           env:
+            - name: SPRING_DATA_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: omnibus-redis-secret
+                  key: password
             - name: JWT_PRIVATE_KEY
               value: file:/etc/omnibus/jwt/private.pem
             - name: JWT_PUBLIC_KEY

@@ -11,11 +11,17 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       PORT: "8080"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-app}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in an ignored .env file}
+      TRIP_SEARCH_CACHE_ENABLED: "true"
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       JWT_PRIVATE_KEY: file:/run/secrets/jwt/private.pem
       JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
@@ -70,6 +76,36 @@ services:
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
+
+  redis:
+    image: redis:7.2.15-alpine3.21
+    restart: unless-stopped
+    user: "999:1000"
+    command:
+      - /bin/sh
+      - -ec
+      - >-
+        exec redis-server --save "" --appendonly no
+        --maxmemory 128mb --maxmemory-policy allkeys-lru
+        --requirepass "$${REDIS_PASSWORD}"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in an ignored .env file}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$${REDIS_PASSWORD}" redis-cli ping | grep -q '^PONG$'
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    read_only: true
+    tmpfs:
+      - /data:size=192m,mode=0700,uid=999,gid=1000
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
 
 volumes:
   postgres_data:

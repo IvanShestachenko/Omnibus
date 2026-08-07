@@ -2,13 +2,16 @@
 
 This document is the source of truth for local runtime configuration and the GitLab/k3s
 deployment. The application is a Spring Boot modular monolith with a separately built React
-client and PostgreSQL 15.
+client, PostgreSQL 15, and a disposable Redis cache for public trip searches.
 
 ## Required runtime configuration
 
 The backend has no packaged database password or JWT signing key. Set:
 
 - `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`;
+- `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` when trip-search caching is enabled;
+- optional `TRIP_SEARCH_CACHE_ENABLED`, `TRIP_SEARCH_CACHE_TTL`, and
+  `TRIP_SEARCH_EMPTY_CACHE_TTL`; direct Maven runs keep the cache disabled by default;
 - `JWT_PRIVATE_KEY` and `JWT_PUBLIC_KEY` as Spring resource locations such as
   `file:/absolute/path/jwt-private.pem`;
 - optional `JWT_EXPIRATION`, in milliseconds; the default is 12 hours;
@@ -43,22 +46,25 @@ Create an ignored `.env` file:
 POSTGRES_DB=appdb
 POSTGRES_USER=app
 POSTGRES_PASSWORD=replace-with-a-random-local-password
+REDIS_PASSWORD=replace-with-a-different-random-local-password
 JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
 JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
 ```
 
-Generate the database password with `openssl rand -base64 32`. Then validate and start:
+Generate separate database and Redis passwords with `openssl rand -base64 32`. Then validate and
+start:
 
 ```bash
 docker compose config
 docker compose up --build
 ```
 
-The backend is available at `http://localhost:8080`; PostgreSQL binds only to
-`127.0.0.1:5432`. Compose waits for PostgreSQL health before starting the backend. Both key
-files are copied by a short-lived init service into a private named volume owned by the
-non-root backend UID, then mounted read-only. This avoids the inconsistent `uid`/`gid` handling
-of file-backed Compose secrets while keeping the source PEM files outside the image.
+The backend is available at `http://localhost:8080`; PostgreSQL and Redis bind only to
+`127.0.0.1:5432` and `127.0.0.1:6379`. Compose waits for both data services before starting the
+backend. Redis is deliberately ephemeral, and its cached dataset is capped at 128 MiB. Both key
+files are copied by a short-lived init service into a private named volume owned by the non-root
+backend UID, then mounted read-only. This avoids the inconsistent `uid`/`gid` handling of
+file-backed Compose secrets while keeping the source PEM files outside the image.
 
 To load the large synthetic demonstration dataset, explicitly add this to `.env`:
 
@@ -76,6 +82,8 @@ With PostgreSQL already available:
 export SPRING_DATASOURCE_URL='jdbc:postgresql://localhost:5432/appdb'
 export SPRING_DATASOURCE_USERNAME='app'
 export SPRING_DATASOURCE_PASSWORD='replace-with-the-same-password'
+export REDIS_PASSWORD='replace-with-the-Redis-password'
+export TRIP_SEARCH_CACHE_ENABLED='true'
 export JWT_PRIVATE_KEY="file:$PWD/.local/keys/jwt-private.pem"
 export JWT_PUBLIC_KEY="file:$PWD/.local/keys/jwt-public.pem"
 ./mvnw spring-boot:run
@@ -118,6 +126,43 @@ keeps ban, unban, and account deletion consistent when backend replicas are adde
 failure therefore fails closed for protected requests and also makes the backend unready. Do not
 replace this check with per-pod authorization caches without shared invalidation.
 
+## Centralized Trip Search cache
+
+Only `GET /api/trips/search` uses Redis. A normalized search key contains the effective origin,
+destination, date, and passenger count. On a hit, the non-transactional query service returns the
+stored `TripResponse` list without opening a JPA transaction. On a miss or unreadable entry, it
+calls the existing PostgreSQL search and stores the successful response on a best-effort basis.
+On a Redis timeout or outage, it skips the write attempt and uses PostgreSQL, limiting that request
+to one cache timeout.
+
+Non-empty results live for 30 seconds and empty results for 10 seconds. This is the first
+invalidation strategy: changes to trips, routes, buses, or reservations can therefore take up to
+the configured TTL to appear in search results. Reservation creation still locks and verifies
+seats in PostgreSQL, so stale search availability cannot create a double booking. Do not cache
+`/api/trips/{id}` or `/available-seats`; those endpoints remain authoritative follow-up reads.
+
+Redis is an optimization, not a source of truth. It has no PVC, persistence is disabled, and the
+`allkeys-lru` policy bounds memory. Backend readiness intentionally includes PostgreSQL but not
+Redis, so an unavailable cache degrades performance rather than API availability. The separate
+cache health group remains observable:
+
+```bash
+curl --fail http://localhost:8080/actuator/health/cache
+docker compose exec redis sh -ec \
+  'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO stats | grep keyspace_'
+kubectl exec -n omnibus deployment/redis-cache -- sh -ec \
+  'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO stats | grep keyspace_'
+```
+
+The k3s NetworkPolicy accepts Redis connections only from pods labelled `app: backend`. The Redis
+image is pinned to the BSD-3-Clause Redis 7.2 line; do not change it to 7.4 or newer without first
+reviewing the different server license.
+
+Concurrent requests for the same cold or expired key can all reach PostgreSQL; distributed locking
+is intentionally deferred. Warm the exact search key with one request before demonstrating Redis
+hits. For the later backend autoscaling demo, vary legitimate search criteria so the load is not
+served entirely by one hot cache entry.
+
 The frontend requires Node.js `^20.19.0` or `>=22.12.0`:
 
 ```bash
@@ -152,6 +197,7 @@ changing the cluster unless all of these variables are non-empty:
 
 - `KUBE_CONFIG`: base64-encoded kubeconfig;
 - `DB_USER`, `DB_PASSWORD`;
+- `REDIS_PASSWORD`: a separate masked password for the internal cache;
 - `JWT_PRIVATE_KEY_B64`, `JWT_PUBLIC_KEY_B64`;
 - `INGRESS_HOST`: DNS hostname already pointing at the ingress address;
 - `TLS_CLUSTER_ISSUER`: installed cert-manager ClusterIssuer name.
@@ -178,10 +224,16 @@ pinned to `CI_COMMIT_SHA`; no `latest` image is applied to the cluster. Traefik 
 `/api` through the API Gateway. The backend remains reachable only through its ClusterIP Service,
 and the Gateway receives only `public.pem`, never the JWT private key.
 
+Every deployment restarts Redis first and the backend second after applying Secrets. This also
+makes a changed `REDIS_PASSWORD` take effect when the same commit is redeployed; clearing Redis is
+safe because the cache is disposable.
+
 ## Health, rollout, and rollback
 
 - Liveness: `/actuator/health/liveness` for both applications.
 - Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity.
+- Redis diagnostics: backend `/actuator/health/cache`; it is checked during deployment but is not
+  part of steady-state backend readiness because Trip Search falls back to PostgreSQL.
 - Gateway readiness: `/actuator/health/readiness`; this checks the Gateway process. The deployment
   pipeline separately sends a public-route request through the Gateway before changing Ingress.
 - The container image also defines a liveness `HEALTHCHECK`.
@@ -191,10 +243,13 @@ Useful diagnostics:
 ```bash
 kubectl get pods -n omnibus
 kubectl describe deployment/backend -n omnibus
+kubectl describe deployment/redis-cache -n omnibus
 kubectl describe deployment/api-gateway -n omnibus
 kubectl logs deployment/backend -n omnibus
+kubectl logs deployment/redis-cache -n omnibus
 kubectl logs deployment/api-gateway -n omnibus
 kubectl rollout status deployment/backend -n omnibus
+kubectl rollout status deployment/redis-cache -n omnibus
 kubectl rollout status deployment/api-gateway -n omnibus
 ```
 

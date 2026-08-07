@@ -3,6 +3,7 @@ package cz.cvut.ear.bus2holiday.controller;
 import cz.cvut.ear.bus2holiday.dto.mapper.TripMapper;
 import cz.cvut.ear.bus2holiday.dto.response.TripResponse;
 import cz.cvut.ear.bus2holiday.model.Trip;
+import cz.cvut.ear.bus2holiday.service.TripSearchQueryService;
 import cz.cvut.ear.bus2holiday.service.TripService;
 
 import org.springframework.format.annotation.DateTimeFormat;
@@ -19,10 +20,15 @@ import java.util.List;
 public class TripController {
 
     private final TripService tripService;
+    private final TripSearchQueryService tripSearchQueryService;
     private final TripMapper tripMapper;
 
-    public TripController(TripService tripService, TripMapper tripMapper) {
+    public TripController(
+            TripService tripService,
+            TripSearchQueryService tripSearchQueryService,
+            TripMapper tripMapper) {
         this.tripService = tripService;
+        this.tripSearchQueryService = tripSearchQueryService;
         this.tripMapper = tripMapper;
     }
 
@@ -35,7 +41,7 @@ public class TripController {
             @RequestParam(required = false) Long toTerminalId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(defaultValue = "1") Integer passengers) {
-        List<TripResponse> trips = tripService.searchTripsNew(
+        List<TripResponse> trips = tripSearchQueryService.searchTrips(
                 fromCity, fromTerminalId, toCity, toTerminalId, date, passengers);
         return ResponseEntity.ok(trips);
     }

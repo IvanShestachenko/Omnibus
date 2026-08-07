@@ -388,14 +388,18 @@ rollout procedure, backup, rollback, and key rotation.
 ![Component Diagram - microservices, Redis centralized cache](Component%20Diagram%20-%20microservices,%20Redis%20centralized%20cache.jpg)
 
 The current deployable system is a Spring Boot modular monolith behind a Spring Cloud API
-Gateway, with a React SPA, PostgreSQL, RS256 authentication, bounded in-memory Gateway rate-limit
-state, and manifests for a single-node k3s deployment. The diagrams above describe alternative
-future microservice/cache topologies; they are roadmap material, not the current runtime.
+Gateway, with a React SPA, PostgreSQL, a centralized Redis Trip Search cache, RS256 authentication,
+bounded in-memory Gateway rate-limit state, and manifests for a single-node k3s deployment. The
+diagrams above describe the target topology; only the explicitly listed slices below are present
+in the current runtime.
 
 Already implemented:
 
 - **Replica-safe account revocation:** The backend checks authoritative PostgreSQL account state
   after JWT verification, so ban, unban, and deletion are consistent across backend replicas.
+- **Centralized Trip Search cache:** Repeated public searches share short-lived JSON results in
+  Redis across backend replicas. Cache failures fall back to PostgreSQL, which remains the source
+  of truth.
 - **Bounded edge state:** The single-replica Gateway stores only rate-limit windows in a bounded
   Caffeine cache; authorization state is not cached per process.
 - **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
@@ -413,7 +417,7 @@ Roadmap:
 - **Admin interface:** An administrative dashboard with sophisticated business logic for managing routes, schedules, buses, and driver allocations.
 - **Microservice decomposition:** Extracting payment and notification features into separate microservices to isolate external dependencies (such as payment gateway and SMTP server). The payment service will feature a dedicated database schema. Inter-service communication will be handled asynchronously using assigned Kafka topics to implement an event-driven design.
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
-- **Caching & CDC chain:** Add a centralized Redis cache and evaluate Debezium/Kafka invalidation before caching security or reference state across independently deployed services.
+- **Caching & CDC chain:** Replace the initial short-TTL Trip Search invalidation with a Cache Management Worker fed by Debezium/Kafka events, and move Gateway rate-limit state to Redis before scaling the Gateway.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
 - **Distributed logging & observability:** Integrating a centralized logging pipeline using Fluent Bit (log shipping), Elasticsearch (log database), and Kibana UI (visualization), along with implementing structured console log outputs in controllers and services.
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.
