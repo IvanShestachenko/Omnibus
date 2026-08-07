@@ -92,14 +92,25 @@ export BACKEND_URI='http://localhost:8081'
 The Gateway applies a fixed-window limit to every `/api/**` request except `OPTIONS` requests:
 5,000 requests per client socket IP over five minutes by default. Configure it with
 `GATEWAY_RATE_LIMIT_ENABLED`, `GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW`,
-`GATEWAY_RATE_LIMIT_WINDOW`, and `GATEWAY_RATE_LIMIT_MAX_CLIENTS`. Allowed responses expose the
-limit, remaining quota, and reset time. Requests above the quota return `429 Too Many Requests`
-with the same headers, `Retry-After`, and the request trace ID.
+`GATEWAY_RATE_LIMIT_WINDOW`, `GATEWAY_RATE_LIMIT_MAX_CLIENTS`, and
+`GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS`. Allowed responses expose the limit, remaining quota, and
+reset time. Requests above the quota return `429 Too Many Requests` with the same headers,
+`Retry-After`, and the request trace ID.
 
 This is deliberately a single-instance teaching implementation. Its state is reset when the
 Gateway restarts, and each Gateway replica owns a separate quota. Keep one Gateway replica until
-the state is moved to Redis. Forwarded client headers are ignored; only the direct socket address
-is trusted until the Ingress and its trusted proxy range are configured together.
+the state is moved to Redis. Local runs default to zero trusted proxy hops and therefore use the
+direct socket address. The k3s Deployment sets one trusted hop for Traefik and uses the last
+trusted `X-Forwarded-For` value. Do not increase this value unless another trusted proxy is added
+in front of the Gateway.
+
+The current teaching cluster treats workloads inside the cluster as trusted. A ClusterIP is not a
+security boundary: until a NetworkPolicy is added, another pod can call the Gateway directly and
+spoof `X-Forwarded-For`. A hardened deployment should allow Gateway ingress only from Traefik.
+
+The Gateway handles CORS before rate-limit or authentication errors are returned. It accepts the
+same `http://localhost:*` and `https://*.vercel.app` origin patterns as the backend and exposes
+trace, rate-limit, and retry headers to browser clients.
 
 The frontend requires Node.js `^20.19.0` or `>=22.12.0`:
 
@@ -129,8 +140,9 @@ available.
 
 ## GitLab CI/CD variables
 
-The main-branch deploy job fails before changing the cluster unless all of these variables are
-non-empty:
+Every non-main pipeline builds the API Gateway container without publishing it. The main-branch
+pipeline builds and publishes separate backend and API Gateway images. The deploy job fails before
+changing the cluster unless all of these variables are non-empty:
 
 - `KUBE_CONFIG`: base64-encoded kubeconfig;
 - `DB_USER`, `DB_PASSWORD`;
@@ -138,7 +150,7 @@ non-empty:
 - `INGRESS_HOST`: DNS hostname already pointing at the ingress address;
 - `TLS_CLUSTER_ISSUER`: installed cert-manager ClusterIssuer name.
 
-The frontend build job accepts `VITE_API_BASE_URL`, the public backend URL including
+The frontend build job accepts `VITE_API_BASE_URL`, the public Gateway URL including
 `/api`; otherwise it uses the non-routable validation value described above.
 
 Production deployment jobs share the `k3s-production` resource group and are therefore
@@ -155,13 +167,17 @@ base64 < /path/to/kubeconfig | tr -d '\n'
 ```
 
 Store credentials as masked/protected GitLab variables. The deployment renders only the
-explicit placeholders in Secret, Deployment, and Ingress templates. The backend image is pinned
-to `CI_COMMIT_SHA`; no `latest` image is applied to the cluster.
+explicit placeholders in Secret, Deployment, and Ingress templates. Both application images are
+pinned to `CI_COMMIT_SHA`; no `latest` image is applied to the cluster. Traefik publishes only
+`/api` through the API Gateway. The backend remains reachable only through its ClusterIP Service,
+and the Gateway receives only `public.pem`, never the JWT private key.
 
 ## Health, rollout, and rollback
 
-- Liveness: `/actuator/health/liveness`.
-- Readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity.
+- Liveness: `/actuator/health/liveness` for both applications.
+- Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity.
+- Gateway readiness: `/actuator/health/readiness`; this checks the Gateway process. The deployment
+  pipeline separately sends a public-route request through the Gateway before changing Ingress.
 - The container image also defines a liveness `HEALTHCHECK`.
 
 Useful diagnostics:
@@ -169,16 +185,38 @@ Useful diagnostics:
 ```bash
 kubectl get pods -n omnibus
 kubectl describe deployment/backend -n omnibus
+kubectl describe deployment/api-gateway -n omnibus
 kubectl logs deployment/backend -n omnibus
+kubectl logs deployment/api-gateway -n omnibus
 kubectl rollout status deployment/backend -n omnibus
+kubectl rollout status deployment/api-gateway -n omnibus
 ```
 
 Application rollback:
 
 ```bash
 kubectl rollout undo deployment/backend -n omnibus
+kubectl rollout undo deployment/api-gateway -n omnibus
 kubectl rollout status deployment/backend -n omnibus
+kubectl rollout status deployment/api-gateway -n omnibus
 ```
+
+If the first Gateway release must be bypassed before it has usable revision history, temporarily
+restore the previous direct-backend route:
+
+```bash
+kubectl patch ingress backend-ingress -n omnibus --type=json \
+  -p='[{"op":"replace","path":"/spec/rules/0/http/paths/0/backend/service/name","value":"backend"}]'
+```
+
+This emergency path retains backend JWT authorization but loses Gateway rate limiting and trace
+generation. Run the deployment pipeline again after fixing the Gateway so the normal route is
+restored only after both application rollouts complete.
+
+The Gateway has one steady-state replica. A rolling update preserves API availability but may
+briefly run two pods with independent quotas, and replacement pods start with empty rate-limit
+state. Do not roll out the Gateway during a rate-limit demonstration. Move the limiter to Redis
+before making the Gateway permanently multi-replica.
 
 Flyway migrations run during backend startup. Take a PostgreSQL backup before deploying schema
 changes:
@@ -194,7 +232,16 @@ strategy.
 
 ## Key rotation
 
-Generate a new pair, update both GitLab variables, and redeploy them together. The application
-currently verifies with one public key, so rotation invalidates existing sessions and users must
+Generate a new pair, update both GitLab variables, and deploy the backend and Gateway together. If
+the deployment retries the same commit SHA, explicitly restart both applications after the Secret
+has been updated because both processes load their keys only during startup:
+
+```bash
+kubectl rollout restart deployment/backend deployment/api-gateway -n omnibus
+kubectl rollout status deployment/backend -n omnibus
+kubectl rollout status deployment/api-gateway -n omnibus
+```
+
+They currently verify with one public key, so rotation invalidates existing sessions and users must
 sign in again. Never copy the test fixture key into Compose, k3s, Railway, or another hosted
 environment.

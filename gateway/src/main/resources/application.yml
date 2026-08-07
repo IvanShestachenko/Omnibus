@@ -15,6 +15,8 @@ spring:
               uri: ${BACKEND_URI:http://localhost:8081}
               predicates:
                 - Path=/api/**
+              filters:
+                - "DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin, RETAIN_FIRST"
 
 server:
   port: ${PORT:8080}
@@ -37,3 +39,4 @@ gateway:
     requests-per-window: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:5000}
     window: ${GATEWAY_RATE_LIMIT_WINDOW:5m}
     max-clients: ${GATEWAY_RATE_LIMIT_MAX_CLIENTS:10000}
+    trusted-proxy-hops: ${GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS:0}

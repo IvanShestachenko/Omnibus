@@ -201,15 +201,15 @@ npm run dev
 
 ### Option C — GitLab CI and k3s Deployment
 
-The repository's production path builds the backend image in GitLab CI, tags the
-deployment with the exact commit SHA, and applies the manifests in `k8s/` to the
-single-node k3s environment. The frontend pipeline independently lints, audits, and
-builds the Vite client; the live client is hosted on Vercel. Set the required
-`VITE_API_BASE_URL` Vercel project environment variable to the public backend API URL
-(including `/api`). Direct production builds fail instead of silently targeting the
-frontend origin when this value is missing. Merge-request CI uses a non-routable
-`.invalid` URL only to validate the build; set an unprotected, environment-scoped
-GitLab variable if its frontend artifact will be deployed.
+The repository's production path builds separate backend and API Gateway images in GitLab CI,
+tags both Deployments with the exact commit SHA, and applies the manifests in `k8s/` to the
+single-node k3s environment. Traefik exposes only `/api` through the Gateway; the backend remains
+an internal ClusterIP service. The frontend pipeline independently lints, audits, and builds the
+Vite client; the live client is hosted on Vercel. Set the required `VITE_API_BASE_URL` Vercel
+project environment variable to the public Gateway API URL (including `/api`). Direct production
+builds fail instead of silently targeting the frontend origin when this value is missing.
+Merge-request CI uses a non-routable `.invalid` URL only to validate the build; set an
+unprotected, environment-scoped GitLab variable if its frontend artifact will be deployed.
 
 The deploy job requires protected GitLab variables for kubeconfig, database
 credentials, both base64-encoded RSA PEM files, the ingress hostname, and the
@@ -387,19 +387,22 @@ rollout procedure, backup, rollback, and key rotation.
 
 ![Component Diagram - microservices, Redis centralized cache](Component%20Diagram%20-%20microservices,%20Redis%20centralized%20cache.jpg)
 
-The current deployable system is a Spring Boot modular monolith with a React SPA,
-PostgreSQL, Caffeine-backed caches, RS256 authentication, and manifests for a
-single-node k3s deployment. The diagrams above describe alternative future
+The current deployable system is a Spring Boot modular monolith behind a Spring Cloud API
+Gateway, with a React SPA, PostgreSQL, Caffeine-backed caches, RS256 authentication, and
+manifests for a single-node k3s deployment. The diagrams above describe alternative future
 microservice/cache topologies; they are roadmap material, not the current runtime.
 
 Already implemented:
 
 - **Caffeine caching:** In-process caches support frequently read reference data and
   are reloaded by the backend scheduler.
-- **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the backend,
-  PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
+- **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
+  backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
 - **Asymmetric authentication:** RS256 signing and verification use externally
   mounted PEM files.
+- **API Gateway edge:** Traefik routes public API traffic through trace propagation,
+  CORS handling, per-client rate limiting, and public-key JWT validation before the internal
+  backend.
 
 Roadmap:
 
@@ -411,7 +414,6 @@ Roadmap:
 - **Caching & CDC chain:** Benchmark the current Caffeine approach against a centralized Redis cache and evaluate Debezium/Kafka invalidation for future independently deployed services.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
 - **Distributed logging & observability:** Integrating a centralized logging pipeline using Fluent Bit (log shipping), Elasticsearch (log database), and Kibana UI (visualization), along with implementing structured console log outputs in controllers and services.
-- **Custom API Gateway:** Developing a lightweight, custom API Gateway deployed outside the k3s cluster to handle edge public-key JWT validation (this procedure will remain included in every microservice though) and inject a unique `Trace ID` into each request header for end-to-end tracing through the system components.
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.
 
 ---
