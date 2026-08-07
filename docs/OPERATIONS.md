@@ -112,6 +112,12 @@ The Gateway handles CORS before rate-limit or authentication errors are returned
 same `http://localhost:*` and `https://*.vercel.app` origin patterns as the backend and exposes
 trace, rate-limit, and retry headers to browser clients.
 
+The Gateway verifies JWT signatures without database access. The backend then performs one small
+PostgreSQL existence-and-ban lookup for each valid JWT before creating its security context. This
+keeps ban, unban, and account deletion consistent when backend replicas are added. A database
+failure therefore fails closed for protected requests and also makes the backend unready. Do not
+replace this check with per-pod authorization caches without shared invalidation.
+
 The frontend requires Node.js `^20.19.0` or `>=22.12.0`:
 
 ```bash
