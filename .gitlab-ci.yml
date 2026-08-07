@@ -20,6 +20,7 @@ variables:
   TESTCONTAINERS_RYUK_DISABLED: "true"
   DOCKER_HOST: tcp://docker:2375
   DOCKER_TLS_CERTDIR: ""
+  DOCKER_BUILDKIT: "1"
 
 cache:
   key: "$CI_COMMIT_REF_SLUG"
@@ -74,6 +75,18 @@ backend-build:
       - target/*.jar
     expire_in: 1 week
 
+gateway-build:
+  stage: build
+  image: maven:3.9.9-eclipse-temurin-21
+  before_script:
+    - chmod 0755 mvnw
+  script:
+    - ./mvnw $MAVEN_CLI_OPTS -f gateway/pom.xml package -DskipTests
+  artifacts:
+    paths:
+      - gateway/target/*.jar
+    expire_in: 1 week
+
 frontend-build:
   stage: build
   image: node:22.14.0-alpine
@@ -87,6 +100,18 @@ frontend-build:
     paths:
       - frontend/dist
     expire_in: 1 week
+
+gateway-image-check:
+  stage: docker
+  image: docker:25.0.3
+  services:
+    - name: docker:25.0.3-dind
+      alias: docker
+      command: ["--tls=false"]
+  script:
+    - docker build --pull -f gateway/Dockerfile -t "api-gateway:ci-$CI_COMMIT_SHA" .
+  except:
+    - main
 
 docker-build:
   stage: docker
@@ -105,6 +130,10 @@ docker-build:
     - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
     - docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:latest"
     - docker push "$CI_REGISTRY_IMAGE:latest"
+    - docker build --pull -f gateway/Dockerfile -t "$CI_REGISTRY_IMAGE/api-gateway:$CI_COMMIT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE/api-gateway:$CI_COMMIT_SHA"
+    - docker tag "$CI_REGISTRY_IMAGE/api-gateway:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/api-gateway:latest"
+    - docker push "$CI_REGISTRY_IMAGE/api-gateway:latest"
   only:
     - main
 
@@ -159,9 +188,17 @@ deploy-k3s:
 
       envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
         <k8s/backend-deployment.yaml | kubectl apply -f -
+      kubectl rollout status deployment/backend -n omnibus --timeout=300s
+
+      envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
+        <k8s/gateway-deployment.yaml | kubectl apply -f -
+      kubectl rollout status deployment/api-gateway -n omnibus --timeout=300s
+      kubectl exec deployment/api-gateway -n omnibus -- \
+        curl --fail --silent --show-error \
+        http://127.0.0.1:8080/api/routes/popular >/dev/null
+
       envsubst '${INGRESS_HOST} ${TLS_CLUSTER_ISSUER}' \
         <k8s/ingress.yaml | kubectl apply -f -
-      kubectl rollout status deployment/backend -n omnibus --timeout=300s
   tags:
     - k3d-local
   only:

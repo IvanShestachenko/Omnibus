@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +21,7 @@ public final class InMemoryFixedWindowRateLimiter implements ClientRateLimiter {
     private final Duration windowLength;
     private final Clock clock;
 
+    @Autowired
     public InMemoryFixedWindowRateLimiter(
             @Value("${gateway.rate-limit.requests-per-window}") int limit,
             @Value("${gateway.rate-limit.window}") Duration windowLength,

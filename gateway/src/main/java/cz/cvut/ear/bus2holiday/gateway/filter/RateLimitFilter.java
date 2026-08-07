@@ -11,6 +11,8 @@ import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cloud.gateway.support.ipresolver.RemoteAddressResolver;
+import org.springframework.cloud.gateway.support.ipresolver.XForwardedRemoteAddressResolver;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -30,15 +32,31 @@ public final class RateLimitFilter implements WebFilter, Ordered {
     public static final String RESET_HEADER = "X-RateLimit-Reset";
 
     private static final Logger LOG = LoggerFactory.getLogger(RateLimitFilter.class);
+    private static final RemoteAddressResolver DIRECT_CLIENT_ADDRESS_RESOLVER =
+            new RemoteAddressResolver() {
+                @Override
+                public InetSocketAddress resolve(ServerWebExchange exchange) {
+                    return exchange.getRequest().getRemoteAddress();
+                }
+            };
 
     private final ClientRateLimiter rateLimiter;
     private final boolean enabled;
+    private final RemoteAddressResolver clientAddressResolver;
 
     public RateLimitFilter(
             ClientRateLimiter rateLimiter,
-            @Value("${gateway.rate-limit.enabled}") boolean enabled) {
+            @Value("${gateway.rate-limit.enabled}") boolean enabled,
+            @Value("${gateway.rate-limit.trusted-proxy-hops}") int trustedProxyHops) {
+        if (trustedProxyHops < 0) {
+            throw new IllegalArgumentException("Trusted proxy hops cannot be negative");
+        }
+
         this.rateLimiter = rateLimiter;
         this.enabled = enabled;
+        this.clientAddressResolver = trustedProxyHops == 0
+                ? DIRECT_CLIENT_ADDRESS_RESOLVER
+                : XForwardedRemoteAddressResolver.maxTrustedIndex(trustedProxyHops);
     }
 
     @Override
@@ -85,8 +103,7 @@ public final class RateLimitFilter implements WebFilter, Ordered {
     }
 
     private String resolveClientKey(ServerWebExchange exchange) {
-        // Forwarded headers stay untrusted until the Gateway is reachable only through Ingress.
-        InetSocketAddress remoteAddress = exchange.getRequest().getRemoteAddress();
+        InetSocketAddress remoteAddress = clientAddressResolver.resolve(exchange);
         if (remoteAddress == null) {
             return "unknown";
         }
