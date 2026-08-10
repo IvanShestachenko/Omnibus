@@ -53,6 +53,9 @@ This project is built around a live, complex search and booking algorithm for tr
 | **JPA / Hibernate** | 6.6 | ORM with native PostgreSQL enum support |
 | **PostgreSQL** | 15 | Primary database |
 | **Flyway** | 11.x | Versioned database schema migrations |
+| **Caffeine** | Spring Boot managed | Per-pod trip search cache |
+| **Kafka** | 4.1.2 | Broadcast transport for cache invalidation |
+| **Debezium** | 3.5.2.Final | PostgreSQL WAL change-data capture |
 | **Lombok** | 1.18 | Boilerplate reduction |
 | **JUnit 5 + Mockito** | 5.12 | Unit testing |
 | **Testcontainers** | 1.21 | Integration tests with real PostgreSQL |
@@ -109,7 +112,9 @@ nss/
 │   │   └── main.tsx              # React client DOM entry point
 │   ├── vite.config.ts            # Vite compiler configuration
 │   └── package.json              # Frontend dependencies and run scripts
-├── docker-compose.yml            # Container definitions for PostgreSQL & backend
+├── deploy/debezium/              # PostgreSQL CDC connector configuration
+├── k8s/                          # k3s runtime manifests
+├── docker-compose.yml            # Backend, PostgreSQL, Kafka, and Debezium
 ├── Dockerfile                    # Backend Docker build instructions
 └── pom.xml                       # Maven build descriptor
 ```
@@ -128,7 +133,7 @@ nss/
 
 ### Option A — Docker Compose (Recommended)
 
-Starts PostgreSQL + the Spring Boot app in one command:
+Starts PostgreSQL, single-node Kafka, Debezium Connect, and the Spring Boot app in one command:
 
 ```bash
 mkdir -p .local/keys
@@ -265,7 +270,7 @@ rollout procedure, backup, rollback, and key rotation.
 ## Key Backend Features
 
 ### Live Search & Seat Booking Logic (NSS/EAR)
-- **Real-Time Segment Availability:** Searches perform live, un-cached queries across routes (`Route`), trips (`Trip`), and bookings. Calculates segment-level vacancy by evaluating `Reservation` and `ReservationPassenger` entities (replacing obsolete BookedSegments).
+- **CDC-invalidated search cache:** Final public search responses are cached for 30 seconds in each backend pod. Debezium reads PostgreSQL WAL and broadcasts relevant row changes through Kafka; every pod then clears its own Caffeine cache. Booking still verifies seat availability against PostgreSQL under an advisory lock.
 - **Dynamic Surcharges:** Surcharges are calculated dynamically based on time of day, international borders, and premium panoramic seats.
 - **Pre-Generated Routes & Occupancy:** The database contains 53 pre-generated routes across Europe with regular schedules for six months and millions of pre-loaded segment bookings. Occupancy ranges from 25% for trips 6 months out to 80% for current-week trips.
 - **Immediate Currency Updates:** Changing the preferred currency in the header immediately updates the database (`preferred_currency` column on User) and recalculates all prices site-wide.
@@ -385,12 +390,10 @@ rollout procedure, backup, rollback, and key rotation.
 
 ![Component Diagram - microservices, Caffeine in-memory cache](Component%20Diagram%20-%20microservices,%20Caffeine%20in-memory%20cache.jpg)
 
-![Component Diagram - microservices, Redis centralized cache](Component%20Diagram%20-%20microservices,%20Redis%20centralized%20cache.jpg)
-
 The current deployable system is a Spring Boot modular monolith behind a Spring Cloud API
 Gateway, with a React SPA, PostgreSQL, RS256 authentication, bounded in-memory Gateway rate-limit
-state, and manifests for a single-node k3s deployment. The diagrams above describe alternative
-future microservice/cache topologies; they are roadmap material, not the current runtime.
+state, and manifests for a single-node k3s deployment. The diagram is the target architecture;
+the Trip Search → Caffeine → Debezium/Kafka vertical slice is now executable in Compose and k3s.
 
 Already implemented:
 
@@ -398,6 +401,9 @@ Already implemented:
   after JWT verification, so ban, unban, and deletion are consistent across backend replicas.
 - **Bounded edge state:** The single-replica Gateway stores only rate-limit windows in a bounded
   Caffeine cache; authorization state is not cached per process.
+- **Local Trip Search cache with broadcast invalidation:** Every backend pod owns a bounded
+  Caffeine cache. Debezium publishes changes from search-related PostgreSQL tables to one Kafka
+  topic, and a unique consumer group per pod makes every replica invalidate its local copy.
 - **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
 - **Asymmetric authentication:** RS256 signing and verification use externally
@@ -413,7 +419,7 @@ Roadmap:
 - **Admin interface:** An administrative dashboard with sophisticated business logic for managing routes, schedules, buses, and driver allocations.
 - **Microservice decomposition:** Extracting payment and notification features into separate microservices to isolate external dependencies (such as payment gateway and SMTP server). The payment service will feature a dedicated database schema. Inter-service communication will be handled asynchronously using assigned Kafka topics to implement an event-driven design.
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
-- **Caching & CDC chain:** Add a centralized Redis cache and evaluate Debezium/Kafka invalidation before caching security or reference state across independently deployed services.
+- **Authorization projection:** Reuse the proven CDC broadcast path for local account-revocation state, then remove PostgreSQL from the normal JWT request path while retaining fail-closed degradation.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
 - **Distributed logging & observability:** Integrating a centralized logging pipeline using Fluent Bit (log shipping), Elasticsearch (log database), and Kibana UI (visualization), along with implementing structured console log outputs in controllers and services.
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.

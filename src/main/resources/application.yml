@@ -21,10 +21,35 @@ spring:
       mode: never
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+    listener:
+      type: batch
+      ack-mode: batch
+      missing-topics-fatal: false
 
 server:
   port: ${PORT:8081}
   shutdown: graceful
+
+app:
+  cache:
+    trip-search:
+      enabled: ${TRIP_SEARCH_CACHE_ENABLED:true}
+      maximum-size: ${TRIP_SEARCH_CACHE_MAXIMUM_SIZE:512}
+      ttl: ${TRIP_SEARCH_CACHE_TTL:30s}
+  cdc:
+    enabled: ${CDC_ENABLED:false}
+    topic: ${CDC_TOPIC:omnibus.cache-invalidation}
+    instance-id: ${CDC_INSTANCE_ID:${HOSTNAME:local}}
+    # A startup UUID also covers a container restart inside the same Kubernetes pod: every
+    # fresh in-memory cache gets a fresh group and replays the retained invalidation stream.
+    consumer-group-id: ${CDC_CONSUMER_GROUP_ID:omnibus-backend-${app.cdc.instance-id}-${random.uuid}}
 
 # Auth & Identity Module - asymmetric RS256 JWT signing. Both values are required resource
 # locations, normally file:/run/secrets/... in containers or file:/absolute/path for local work.

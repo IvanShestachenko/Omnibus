@@ -49,6 +49,10 @@ spec:
               value: file:/etc/omnibus/jwt/private.pem
             - name: JWT_PUBLIC_KEY
               value: file:/etc/omnibus/jwt/public.pem
+            - name: CDC_INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
           volumeMounts:
             - name: jwt-keys
               mountPath: /etc/omnibus/jwt

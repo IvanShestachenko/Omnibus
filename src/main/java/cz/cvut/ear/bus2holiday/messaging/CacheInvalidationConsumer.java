@@ -1,0 +1,68 @@
+package cz.cvut.ear.bus2holiday.messaging;
+
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+@Component
+@ConditionalOnProperty(prefix = "app.cdc", name = "enabled", havingValue = "true")
+public class CacheInvalidationConsumer {
+
+    private static final Logger LOG = LoggerFactory.getLogger(CacheInvalidationConsumer.class);
+
+    private final DebeziumEventParser parser;
+    private final List<CacheInvalidationHandler> handlers;
+
+    public CacheInvalidationConsumer(
+            DebeziumEventParser parser, List<CacheInvalidationHandler> handlers) {
+        this.parser = parser;
+        this.handlers = List.copyOf(handlers);
+    }
+
+    @KafkaListener(
+            topics = "${app.cdc.topic}",
+            groupId = "${app.cdc.consumer-group-id}")
+    public void onDatabaseChanges(List<ConsumerRecord<byte[], byte[]>> records) {
+        List<DatabaseChangeEvent> events = new ArrayList<>(records.size());
+        boolean conservativeInvalidationRequired = false;
+        for (ConsumerRecord<byte[], byte[]> record : records) {
+            try {
+                Optional<DatabaseChangeEvent> event = parser.parse(record.value());
+                event.ifPresent(events::add);
+                if (event.isEmpty() && record.value() != null) {
+                    conservativeInvalidationRequired = true;
+                    LOG.warn(
+                            "CDC record has no Debezium table envelope; invalidating all local caches"
+                                    + " before acknowledging topic {} partition {} offset {}",
+                            record.topic(),
+                            record.partition(),
+                            record.offset());
+                }
+            } catch (IOException ex) {
+                conservativeInvalidationRequired = true;
+                LOG.warn(
+                        "Malformed CDC event requires conservative local cache invalidation from"
+                                + " topic {} partition {} offset {}",
+                        record.topic(),
+                        record.partition(),
+                        record.offset(),
+                        ex);
+            }
+        }
+
+        if (conservativeInvalidationRequired) {
+            handlers.forEach(CacheInvalidationHandler::invalidateAll);
+        }
+        if (!events.isEmpty()) {
+            handlers.forEach(handler -> handler.handle(events));
+        }
+    }
+}

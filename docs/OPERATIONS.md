@@ -2,7 +2,7 @@
 
 This document is the source of truth for local runtime configuration and the GitLab/k3s
 deployment. The application is a Spring Boot modular monolith with a separately built React
-client and PostgreSQL 15.
+client, PostgreSQL 15, one teaching Kafka broker, Debezium Connect, and per-pod Caffeine caches.
 
 ## Required runtime configuration
 
@@ -12,6 +12,9 @@ The backend has no packaged database password or JWT signing key. Set:
 - `JWT_PRIVATE_KEY` and `JWT_PUBLIC_KEY` as Spring resource locations such as
   `file:/absolute/path/jwt-private.pem`;
 - optional `JWT_EXPIRATION`, in milliseconds; the default is 12 hours;
+- optional `TRIP_SEARCH_CACHE_TTL` and `TRIP_SEARCH_CACHE_MAXIMUM_SIZE`; defaults are `30s`
+  and `512` entries;
+- `KAFKA_BOOTSTRAP_SERVERS`, `CDC_TOPIC`, and a unique `CDC_CONSUMER_GROUP_ID` when CDC is enabled;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
 
 Never use the test fixture keypair from `src/test/resources` outside automated tests. It is
@@ -54,11 +57,19 @@ docker compose config
 docker compose up --build
 ```
 
-The backend is available at `http://localhost:8080`; PostgreSQL binds only to
-`127.0.0.1:5432`. Compose waits for PostgreSQL health before starting the backend. Both key
-files are copied by a short-lived init service into a private named volume owned by the
-non-root backend UID, then mounted read-only. This avoids the inconsistent `uid`/`gid` handling
-of file-backed Compose secrets while keeping the source PEM files outside the image.
+The backend is available at `http://localhost:8080`; PostgreSQL and the Kafka Connect REST API
+bind only to loopback (`5432` and `8083`). Kafka is internal to the Compose network. Compose
+creates the Kafka topics, starts the backend and its Flyway/demo initialization, and then
+idempotently registers the Debezium connector. A final synthetic invalidation clears anything
+loaded between backend readiness and replication-slot creation. The k3s pipeline closes the same
+bootstrap window by replacing every backend pod after connector registration. Both key files are
+copied by a short-lived init service into a private named volume owned by the non-root backend UID,
+then mounted read-only.
+
+The Compose and k3s CDC setup deliberately reuses the application database account. The official
+Debezium container is intended for evaluation, Kafka has one plaintext broker with replication
+factor one, and neither component is highly available. These are explicit teaching shortcuts,
+not a production security or durability model.
 
 To load the large synthetic demonstration dataset, explicitly add this to `.env`:
 
@@ -67,6 +78,50 @@ SPRING_PROFILES_ACTIVE=demo
 ```
 
 The default profile never executes `data.sql` and never runs `DatabaseSeeder`.
+
+## Trip Search cache and CDC flow
+
+`GET /api/trips/search` normalizes the effective terminal/city/date/passenger criteria and checks
+the current backend pod's Caffeine cache before entering the transactional PostgreSQL service.
+The cache is bounded to 512 keys and expires entries after 30 seconds. Empty results are cached as
+well. Caffeine performs one loader invocation for simultaneous requests with the same key in one
+pod; different pods intentionally load independently.
+
+PostgreSQL runs with logical WAL. Debezium uses `pgoutput`, watches `trip`, `route`, `route_stop`,
+`terminal`, `bus`, `user`, `reservation`, and `reservation_passenger`, and routes their events to
+`omnibus.cache-invalidation`. Only primary keys plus `user.is_banned` are emitted, so email,
+password hash, booking reference, and passenger data do not enter Kafka. One event batch produces
+one coarse `invalidateAll()`. This is intentionally simpler than maintaining a reverse index from
+database rows to cache keys.
+
+Kafka delivers each record once per consumer group. Therefore backend replicas must never share
+the same CDC group. The k3s Deployment injects the pod UID as `CDC_INSTANCE_ID`; Spring combines
+it with a startup UUID, so pod A, pod B, and pod C each receive the same change and a restarted JVM
+also rebuilds its fresh in-memory state by replaying retained events. Compose uses the same rule
+with a fixed instance label. The invalidation topic retains 24 hours of events and is not compacted.
+
+There is a load/invalidation race guard: an invalidation advances a local generation before
+clearing Caffeine. If a PostgreSQL loader that started earlier completes afterwards, its old
+generation is rejected and loaded once more instead of repopulating stale data. Kafka or Debezium
+outage does not remove the backend from service; the 30-second TTL bounds stale search display,
+while reservation creation still performs authoritative PostgreSQL checks and advisory locking.
+
+Useful local diagnostics:
+
+```bash
+docker compose ps
+docker compose logs kafka debezium-connect debezium-init app
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 \
+  --topic omnibus.cache-invalidation \
+  --from-beginning
+curl --fail --silent http://127.0.0.1:8083/connectors/omnibus-postgres-cdc/status
+```
+
+If Debezium is offline long enough to exceed PostgreSQL's 512 MB replication-slot WAL cap, the
+slot can become invalid. Stop Connect, delete and recreate only `omnibus_cache_slot`, then rerun
+the idempotent connector registration. Do not drop the slot during an ordinary application
+rollback.
 
 ## Local Maven and frontend
 
@@ -194,6 +249,9 @@ kubectl describe deployment/backend -n omnibus
 kubectl describe deployment/api-gateway -n omnibus
 kubectl logs deployment/backend -n omnibus
 kubectl logs deployment/api-gateway -n omnibus
+kubectl logs statefulset/kafka -n omnibus
+kubectl logs deployment/debezium-connect -n omnibus
+kubectl get job/debezium-register -n omnibus
 kubectl rollout status deployment/backend -n omnibus
 kubectl rollout status deployment/api-gateway -n omnibus
 ```
@@ -234,7 +292,8 @@ kubectl exec -n omnibus statefulset/postgres -- \
 
 The supplied PostgreSQL StatefulSet uses a single `local-path` volume. It is suitable for the
 documented single-node k3s deployment, but it is not a highly available database or a backup
-strategy.
+strategy. The same limitation applies to the one-broker Kafka StatefulSet and its 2 GiB
+`local-path` volume.
 
 ## Key rotation
 
