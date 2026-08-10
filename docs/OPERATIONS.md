@@ -14,7 +14,8 @@ The backend has no packaged database password or JWT signing key. Set:
 - optional `JWT_EXPIRATION`, in milliseconds; the default is 12 hours;
 - optional `TRIP_SEARCH_CACHE_TTL` and `TRIP_SEARCH_CACHE_MAXIMUM_SIZE`; defaults are `30s`
   and `512` entries;
-- `KAFKA_BOOTSTRAP_SERVERS`, `CDC_TOPIC`, and a unique `CDC_CONSUMER_GROUP_ID` when CDC is enabled;
+- `KAFKA_BOOTSTRAP_SERVERS`, `CDC_TOPIC`, `CDC_HEARTBEAT_TOPIC`, and a unique CDC instance ID
+  when CDC is enabled;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
 
 Never use the test fixture keypair from `src/test/resources` outside automated tests. It is
@@ -60,9 +61,10 @@ docker compose up --build
 The backend is available at `http://localhost:8080`; PostgreSQL and the Kafka Connect REST API
 bind only to loopback (`5432` and `8083`). Kafka is internal to the Compose network. Compose
 creates the Kafka topics, starts the backend and its Flyway/demo initialization, and then
-idempotently registers the Debezium connector. A final synthetic invalidation clears anything
-loaded between backend readiness and replication-slot creation. The k3s pipeline closes the same
-bootstrap window by replacing every backend pod after connector registration. Both key files are
+idempotently registers the Debezium connector. A final synthetic bootstrap event clears Trip
+Search entries loaded before replication-slot creation. The k3s pipeline closes the same Trip
+Search bootstrap window by replacing every backend pod after connector registration. Account-state
+bootstrap uses a genuine Debezium heartbeat in both environments. Both key files are
 copied by a short-lived init service into a private named volume owned by the non-root backend UID,
 then mounted read-only.
 
@@ -168,10 +170,32 @@ same `http://localhost:*` and `https://*.vercel.app` origin patterns as the back
 trace, rate-limit, and retry headers to browser clients.
 
 The Gateway verifies JWT signatures without database access. The backend then performs one small
-PostgreSQL existence-and-ban lookup for each valid JWT before creating its security context. This
-keeps ban, unban, and account deletion consistent when backend replicas are added. A database
-failure therefore fails closed for protected requests and also makes the backend unready. Do not
-replace this check with per-pod authorization caches without shared invalidation.
+local revocation decision before creating its security context. On the healthy path there is no
+per-request PostgreSQL query. Each process snapshots every current account as `ACTIVE` or `BANNED`
+after startup and then applies `user` insert, ban, unban, and delete events from the broadcast CDC
+topic. A delete becomes a `DELETED` tombstone; a fresh process also replays 24 hours of events,
+which is twice the 12-hour JWT lifetime. An ID absent from an authoritative full snapshot is denied,
+so a deletion that predates connector installation cannot turn into an allow decision.
+
+The first genuine Debezium heartbeat observed at zero consumer lag triggers the CDC-bootstrap
+snapshot. That snapshot briefly takes a PostgreSQL `SHARE` lock on the account table and records a
+WAL boundary together with every account state. Retained events strictly before that boundary are
+ignored, while an event exactly on the boundary is replayed conservatively because Debezium reports
+the start LSN. An old Kafka record therefore cannot overwrite a newer snapshot. The heartbeat that
+triggered the snapshot is deliberately not enough to enable cache-only authorization.
+
+The projection becomes authoritative only after a later Debezium heartbeat, when the consumer is
+again at the end of both the invalidation and heartbeat partitions and that heartbeat is no more
+than 45 seconds old. Until then, and after a malformed event, cache eviction, handler failure,
+Kafka outage, stopped Debezium connector, or failed reconciliation, non-revoked IDs use
+`existsByIdAndBannedFalse` as a fail-closed fallback. Known banned/deleted IDs are always rejected
+without a query. A successful 12-hour reconciliation atomically repairs missed state, advances the
+WAL boundary, and waits for a later heartbeat before restoring cache-only mode. Entries live 48
+hours so scheduler jitter cannot create a gap.
+
+The implementation relies on monotonically allocated user IDs, 12-hour JWTs, and 24-hour CDC
+retention. If any of these assumptions changes, introduce a durable account-access projection
+instead of extending the local tombstone lifetime.
 
 The frontend requires Node.js `^20.19.0` or `>=22.12.0`:
 
@@ -237,6 +261,8 @@ and the Gateway receives only `public.pem`, never the JWT private key.
 
 - Liveness: `/actuator/health/liveness` for both applications.
 - Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity.
+- Revocation projection: the `revocationProjection` component on `/actuator/health` reports
+  `LOCAL_PROJECTION` or `POSTGRESQL_FALLBACK`; it is diagnostic and is not part of liveness.
 - Gateway readiness: `/actuator/health/readiness`; this checks the Gateway process. The deployment
   pipeline separately sends a public-route request through the Gateway before changing Ingress.
 - The container image also defines a liveness `HEALTHCHECK`.

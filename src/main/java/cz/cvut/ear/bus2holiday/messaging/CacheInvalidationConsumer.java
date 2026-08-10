@@ -4,6 +4,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -20,20 +21,32 @@ public class CacheInvalidationConsumer {
 
     private final DebeziumEventParser parser;
     private final List<CacheInvalidationHandler> handlers;
+    private final List<CdcBatchObserver> observers;
+    private final String heartbeatTopic;
 
     public CacheInvalidationConsumer(
-            DebeziumEventParser parser, List<CacheInvalidationHandler> handlers) {
+            DebeziumEventParser parser,
+            List<CacheInvalidationHandler> handlers,
+            List<CdcBatchObserver> observers,
+            @Value("${app.cdc.heartbeat-topic}") String heartbeatTopic) {
         this.parser = parser;
         this.handlers = List.copyOf(handlers);
+        this.observers = List.copyOf(observers);
+        this.heartbeatTopic = heartbeatTopic;
     }
 
     @KafkaListener(
-            topics = "${app.cdc.topic}",
+            topics = {"${app.cdc.topic}", "${app.cdc.heartbeat-topic}"},
             groupId = "${app.cdc.consumer-group-id}")
-    public void onDatabaseChanges(List<ConsumerRecord<byte[], byte[]>> records) {
+    public void onDatabaseChanges(
+            List<ConsumerRecord<byte[], byte[]>> records,
+            org.apache.kafka.clients.consumer.Consumer<byte[], byte[]> consumer) {
         List<DatabaseChangeEvent> events = new ArrayList<>(records.size());
         boolean conservativeInvalidationRequired = false;
         for (ConsumerRecord<byte[], byte[]> record : records) {
+            if (heartbeatTopic.equals(record.topic())) {
+                continue;
+            }
             try {
                 Optional<DatabaseChangeEvent> event = parser.parse(record.value());
                 event.ifPresent(events::add);
@@ -58,11 +71,38 @@ public class CacheInvalidationConsumer {
             }
         }
 
-        if (conservativeInvalidationRequired) {
-            handlers.forEach(CacheInvalidationHandler::invalidateAll);
+        try {
+            if (conservativeInvalidationRequired) {
+                handlers.forEach(CacheInvalidationHandler::invalidateAll);
+            }
+            if (!events.isEmpty()) {
+                handlers.forEach(handler -> handler.handle(events));
+            }
+            if (conservativeInvalidationRequired) {
+                observers.forEach(CdcBatchObserver::onProcessingFailure);
+            } else {
+                observers.forEach(observer -> observer.onBatchProcessed(records, consumer));
+            }
+        } catch (RuntimeException ex) {
+            failClosed();
+            throw ex;
         }
-        if (!events.isEmpty()) {
-            handlers.forEach(handler -> handler.handle(events));
-        }
+    }
+
+    private void failClosed() {
+        handlers.forEach(handler -> {
+            try {
+                handler.invalidateAll();
+            } catch (RuntimeException ex) {
+                LOG.error("Cache invalidation handler also failed during fail-closed cleanup", ex);
+            }
+        });
+        observers.forEach(observer -> {
+            try {
+                observer.onProcessingFailure();
+            } catch (RuntimeException ex) {
+                LOG.error("CDC observer also failed while entering fail-closed mode", ex);
+            }
+        });
     }
 }

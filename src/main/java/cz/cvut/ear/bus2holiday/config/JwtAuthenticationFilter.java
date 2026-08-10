@@ -1,8 +1,8 @@
 package cz.cvut.ear.bus2holiday.config;
 
-import cz.cvut.ear.bus2holiday.dao.UserRepository;
 import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
+import cz.cvut.ear.bus2holiday.security.revocation.AccountAccessDecisionService;
 import cz.cvut.ear.bus2holiday.security.JwtVerifier;
 import cz.cvut.ear.bus2holiday.security.model.UserDetails;
 
@@ -30,8 +30,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Authenticates requests from verified JWT claims after checking the authoritative account status
- * in PostgreSQL. The small lookup keeps ban, unban, and deletion effective across backend replicas.
+ * Authenticates requests from verified JWT claims after consulting the local account-revocation
+ * projection. The projection uses PostgreSQL only while CDC is bootstrapping or degraded.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -39,11 +39,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger LOG = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtVerifier jwtVerifier;
-    private final UserRepository userRepository;
+    private final AccountAccessDecisionService accountAccessDecisionService;
 
-    public JwtAuthenticationFilter(JwtVerifier jwtVerifier, UserRepository userRepository) {
+    public JwtAuthenticationFilter(
+            JwtVerifier jwtVerifier,
+            AccountAccessDecisionService accountAccessDecisionService) {
         this.jwtVerifier = jwtVerifier;
-        this.userRepository = userRepository;
+        this.accountAccessDecisionService = accountAccessDecisionService;
     }
 
     @Override
@@ -59,7 +61,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Claims claims = jwtVerifier.parseClaims(jwt);
                 Long userId = claims.get("userId", Long.class);
 
-                if (userRepository.existsByIdAndBannedFalse(userId)) {
+                if (accountAccessDecisionService.isAccountActive(userId)) {
                     // Detached stub, never persisted — concrete subtype is irrelevant since the
                     // authenticated roles come from the JWT's "roles" claim, not getRoleName().
                     User principal = new Passenger();
