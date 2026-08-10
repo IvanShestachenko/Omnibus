@@ -8,3 +8,9 @@ data:
   SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bus2holiday
   SPRING_JPA_HIBERNATE_DDL_AUTO: validate
   SPRING_SQL_INIT_MODE: never
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  CDC_ENABLED: "true"
+  CDC_TOPIC: omnibus.cache-invalidation
+  TRIP_SEARCH_CACHE_ENABLED: "true"
+  TRIP_SEARCH_CACHE_TTL: 30s
+  TRIP_SEARCH_CACHE_MAXIMUM_SIZE: "512"

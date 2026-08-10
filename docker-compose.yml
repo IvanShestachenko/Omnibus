@@ -11,6 +11,8 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       PORT: "8080"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
@@ -19,6 +21,11 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       JWT_PRIVATE_KEY: file:/run/secrets/jwt/private.pem
       JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CDC_ENABLED: "true"
+      CDC_TOPIC: omnibus.cache-invalidation
+      CDC_INSTANCE_ID: compose
+      TRIP_SEARCH_CACHE_ENABLED: "true"
     volumes:
       - jwt_keys:/run/secrets/jwt:ro
     read_only: true
@@ -51,6 +58,16 @@ services:
   postgres:
     image: postgres:15-alpine
     restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=4
+      - -c
+      - max_wal_senders=4
+      - -c
+      - max_slot_wal_keep_size=512MB
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-appdb}
       POSTGRES_USER: ${POSTGRES_USER:-app}
@@ -71,6 +88,175 @@ services:
       - no-new-privileges:true
     stop_grace_period: 30s
 
+  kafka:
+    image: apache/kafka:4.1.2
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: "1"
+      KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "1"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_OFFSETS_RETENTION_MINUTES: "1440"
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  kafka-init:
+    image: apache/kafka:4.1.2
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        topics='/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092'
+        $$topics --create --if-not-exists --topic omnibus.cache-invalidation \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete \
+          --config retention.ms=86400000 \
+          --config retention.bytes=268435456 \
+          --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic __debezium-heartbeat.omnibus-cdc \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete --config retention.ms=3600000
+        $$topics --create --if-not-exists --topic omnibus-connect-configs \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+        $$topics --create --if-not-exists --topic omnibus-connect-offsets \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+        $$topics --create --if-not-exists --topic omnibus-connect-status \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+    security_opt:
+      - no-new-privileges:true
+
+  debezium-connect:
+    image: quay.io/debezium/connect:3.5.2.Final
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DEBEZIUM_CONNECT_PORT:-8083}:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: omnibus-connect
+      CONFIG_STORAGE_TOPIC: omnibus-connect-configs
+      OFFSET_STORAGE_TOPIC: omnibus-connect-offsets
+      STATUS_STORAGE_TOPIC: omnibus-connect-status
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN: ^POSTGRES_(DB|USER|PASSWORD)$$
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
+      HEAP_OPTS: -Xms256m -Xmx384m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl --fail --silent http://127.0.0.1:8083/connectors >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  debezium-init:
+    image: curlimages/curl:8.12.1
+    restart: "no"
+    depends_on:
+      app:
+        condition: service_healthy
+      debezium-connect:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        curl --fail --silent --show-error \
+          --request PUT \
+          --header 'Content-Type: application/json' \
+          --data-binary @/config/omnibus-postgres-connector.json \
+          http://debezium-connect:8083/connectors/omnibus-postgres-cdc/config
+        attempt=0
+        while :; do
+          status="$$(curl --fail --silent \
+            http://debezium-connect:8083/connectors/omnibus-postgres-cdc/status || true)"
+          running="$$(printf '%s' "$$status" | grep -o '"state":"RUNNING"' | wc -l | tr -d ' ')"
+          [ "$$running" -ge 2 ] && break
+          attempt=$$((attempt + 1))
+          [ "$$attempt" -lt 90 ] || {
+            printf '%s\n' "Connector or task did not reach RUNNING: $$status" >&2
+            exit 1
+          }
+          sleep 2
+        done
+    volumes:
+      - ./deploy/debezium/omnibus-postgres-connector.json:/config/omnibus-postgres-connector.json:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+  cdc-cache-bootstrap:
+    image: apache/kafka:4.1.2
+    restart: "no"
+    depends_on:
+      debezium-init:
+        condition: service_completed_successfully
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        printf '%s\n' '{"op":"r","source":{"table":"trip"}}' \
+          | /opt/kafka/bin/kafka-console-producer.sh \
+              --bootstrap-server kafka:9092 \
+              --topic omnibus.cache-invalidation
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   postgres_data:
+  kafka_data:
   jwt_keys:

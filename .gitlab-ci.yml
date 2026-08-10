@@ -184,10 +184,43 @@ deploy-k3s:
         <k8s/jwt-secret.template.yaml | kubectl apply -f -
       kubectl apply -f k8s/backend-config.yaml
       kubectl apply -f k8s/postgres-statefulset.yaml
+      kubectl apply -f k8s/kafka.yaml
       kubectl rollout status statefulset/postgres -n omnibus --timeout=180s
+      kubectl rollout status statefulset/kafka -n omnibus --timeout=240s
+
+      kafka_topics='/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092'
+      kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
+        --create --if-not-exists --topic omnibus.cache-invalidation \
+        --partitions 1 --replication-factor 1 \
+        --config cleanup.policy=delete \
+        --config retention.ms=86400000 \
+        --config retention.bytes=268435456 \
+        --config segment.bytes=67108864
+      kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
+        --create --if-not-exists --topic __debezium-heartbeat.omnibus-cdc \
+        --partitions 1 --replication-factor 1 \
+        --config cleanup.policy=delete --config retention.ms=3600000
+      for topic in omnibus-connect-configs omnibus-connect-offsets omnibus-connect-status; do
+        kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
+          --create --if-not-exists --topic "$topic" \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+      done
 
       envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
         <k8s/backend-deployment.yaml | kubectl apply -f -
+      kubectl rollout status deployment/backend -n omnibus --timeout=300s
+
+      kubectl create configmap omnibus-debezium-connector \
+        --from-file=omnibus-postgres-connector.json=deploy/debezium/omnibus-postgres-connector.json \
+        -n omnibus --dry-run=client -o yaml | kubectl apply -f -
+      kubectl apply -f k8s/debezium-connect.yaml
+      kubectl rollout status deployment/debezium-connect -n omnibus --timeout=300s
+      kubectl delete job/debezium-register -n omnibus --ignore-not-found
+      kubectl apply -f k8s/debezium-register-job.yaml
+      kubectl wait --for=condition=complete job/debezium-register -n omnibus --timeout=180s
+      # The connector is created after Flyway on a fresh cluster. Replace every backend pod once
+      # so no local cache entry loaded during that bootstrap interval can survive.
+      kubectl rollout restart deployment/backend -n omnibus
       kubectl rollout status deployment/backend -n omnibus --timeout=300s
 
       envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
