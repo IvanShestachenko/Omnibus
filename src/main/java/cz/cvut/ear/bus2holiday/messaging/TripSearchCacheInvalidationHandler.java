@@ -23,7 +23,8 @@ public class TripSearchCacheInvalidationHandler implements CacheInvalidationHand
                     "bus",
                     "user",
                     "reservation",
-                    "reservation_passenger");
+                    "reservation_passenger",
+                    DatabaseChangeEvent.CACHE_BOOTSTRAP_TABLE);
 
     private final TripSearchQueryService tripSearchQueryService;
 

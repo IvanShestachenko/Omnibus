@@ -53,7 +53,7 @@ This project is built around a live, complex search and booking algorithm for tr
 | **JPA / Hibernate** | 6.6 | ORM with native PostgreSQL enum support |
 | **PostgreSQL** | 15 | Primary database |
 | **Flyway** | 11.x | Versioned database schema migrations |
-| **Caffeine** | Spring Boot managed | Per-pod trip search cache |
+| **Caffeine** | Spring Boot managed | Per-pod Trip Search and account-state caches |
 | **Kafka** | 4.1.2 | Broadcast transport for cache invalidation |
 | **Debezium** | 3.5.2.Final | PostgreSQL WAL change-data capture |
 | **Lombok** | 1.18 | Boilerplate reduction |
@@ -397,10 +397,12 @@ the Trip Search → Caffeine → Debezium/Kafka vertical slice is now executable
 
 Already implemented:
 
-- **Replica-safe account revocation:** The backend checks authoritative PostgreSQL account state
-  after JWT verification, so ban, unban, and deletion are consistent across backend replicas.
+- **Replica-safe account revocation:** Every backend process reconstructs a local Caffeine
+  account-state projection from PostgreSQL plus the retained Debezium stream. Healthy JWT requests
+  avoid a DB query; startup, stale heartbeat, malformed events, or cache eviction switch back to
+  PostgreSQL.
 - **Bounded edge state:** The single-replica Gateway stores only rate-limit windows in a bounded
-  Caffeine cache; authorization state is not cached per process.
+  Caffeine cache; it does not keep authorization state at the edge.
 - **Local Trip Search cache with broadcast invalidation:** Every backend pod owns a bounded
   Caffeine cache. Debezium publishes changes from search-related PostgreSQL tables to one Kafka
   topic, and a unique consumer group per pod makes every replica invalidate its local copy.
@@ -419,7 +421,7 @@ Roadmap:
 - **Admin interface:** An administrative dashboard with sophisticated business logic for managing routes, schedules, buses, and driver allocations.
 - **Microservice decomposition:** Extracting payment and notification features into separate microservices to isolate external dependencies (such as payment gateway and SMTP server). The payment service will feature a dedicated database schema. Inter-service communication will be handled asynchronously using assigned Kafka topics to implement an event-driven design.
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
-- **Authorization projection:** Reuse the proven CDC broadcast path for local account-revocation state, then remove PostgreSQL from the normal JWT request path while retaining fail-closed degradation.
+- **Authorization hardening:** Move the teaching blacklist projection to a durable compacted state model if account identifiers ever become reusable or JWT lifetime exceeds CDC retention.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
 - **Distributed logging & observability:** Integrating a centralized logging pipeline using Fluent Bit (log shipping), Elasticsearch (log database), and Kibana UI (visualization), along with implementing structured console log outputs in controllers and services.
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.

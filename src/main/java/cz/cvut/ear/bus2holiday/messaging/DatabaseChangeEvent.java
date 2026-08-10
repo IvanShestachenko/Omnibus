@@ -8,4 +8,7 @@ public record DatabaseChangeEvent(
         String operation,
         JsonNode before,
         JsonNode after,
-        Long logSequenceNumber) {}
+        Long logSequenceNumber) {
+
+    public static final String CACHE_BOOTSTRAP_TABLE = "__cache_bootstrap";
+}

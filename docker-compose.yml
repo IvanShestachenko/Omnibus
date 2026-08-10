@@ -249,7 +249,7 @@ services:
       - /bin/sh
       - -ec
       - |
-        printf '%s\n' '{"op":"r","source":{"table":"trip"}}' \
+        printf '%s\n' '{"op":"r","source":{"table":"__cache_bootstrap"}}' \
           | /opt/kafka/bin/kafka-console-producer.sh \
               --bootstrap-server kafka:9092 \
               --topic omnibus.cache-invalidation

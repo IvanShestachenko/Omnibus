@@ -46,10 +46,17 @@ app:
   cdc:
     enabled: ${CDC_ENABLED:false}
     topic: ${CDC_TOPIC:omnibus.cache-invalidation}
+    heartbeat-topic: ${CDC_HEARTBEAT_TOPIC:__debezium-heartbeat.omnibus-cdc}
     instance-id: ${CDC_INSTANCE_ID:${HOSTNAME:local}}
     # A startup UUID also covers a container restart inside the same Kubernetes pod: every
     # fresh in-memory cache gets a fresh group and replays the retained invalidation stream.
     consumer-group-id: ${CDC_CONSUMER_GROUP_ID:omnibus-backend-${app.cdc.instance-id}-${random.uuid}}
+  auth:
+    revocation:
+      maximum-size: ${REVOCATION_CACHE_MAXIMUM_SIZE:100000}
+      entry-ttl: ${REVOCATION_CACHE_ENTRY_TTL:48h}
+      reconcile-interval: ${REVOCATION_RECONCILE_INTERVAL:12h}
+      cdc-freshness: ${REVOCATION_CDC_FRESHNESS:45s}
 
 # Auth & Identity Module - asymmetric RS256 JWT signing. Both values are required resource
 # locations, normally file:/run/secrets/... in containers or file:/absolute/path for local work.
