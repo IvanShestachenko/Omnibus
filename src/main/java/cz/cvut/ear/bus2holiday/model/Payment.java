@@ -10,6 +10,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "payment")
@@ -18,11 +19,23 @@ public class Payment extends BaseEntity {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal amount;
 
+    @Column(name = "refunded_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
     @Column(nullable = false, length = 3)
     private String currency = "EUR";
 
-    @Column(name = "transaction_id", nullable = false, unique = true, length = 255)
+    @Column(name = "transaction_id", unique = true, length = 255)
     private String transactionId;
+
+    @Column(name = "payment_method_id", length = 100)
+    private String paymentMethodId;
+
+    @Column(name = "error_message", length = 1000)
+    private String errorMessage;
+
+    @Column(name = "gateway_response", columnDefinition = "text")
+    private String gatewayResponse;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -36,17 +49,15 @@ public class Payment extends BaseEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "reservation_id", nullable = false)
-    private Reservation reservation;
+    @Column(name = "reservation_id", nullable = false)
+    private Long reservationId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", nullable = false)
-    private User user;
+    @Column(name = "user_id", nullable = false)
+    private Long userId;
 
-    @Column(name = "gateway_response", nullable = false)
-    @JdbcTypeCode(SqlTypes.JSON)
-    private String gatewayResponse;
+    @Column(name = "payment_token", nullable = false, unique = true, updatable = false)
+    private UUID paymentToken = UUID.randomUUID();
+
 
     public BigDecimal getAmount() {
         return amount;
@@ -96,20 +107,48 @@ public class Payment extends BaseEntity {
         this.createdAt = createdAt;
     }
 
-    public Reservation getReservation() {
-        return reservation;
+    public Long getReservationId() {
+        return reservationId;
     }
 
-    public void setReservation(Reservation reservation) {
-        this.reservation = reservation;
+    public void setReservationId(Long reservationId) {
+        this.reservationId = reservationId;
     }
 
-    public User getUser() {
-        return user;
+    public Long getUserId() {
+        return userId;
     }
 
-    public void setUser(User user) {
-        this.user = user;
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getPaymentMethodId() {
+        return paymentMethodId;
+    }
+
+    public void setPaymentMethodId(String paymentMethodId) {
+        this.paymentMethodId = paymentMethodId;
+    }
+
+    public String getErrorMessage() {
+        return errorMessage;
+    }
+
+    public void setErrorMessage(String errorMessage) {
+        this.errorMessage = errorMessage;
+    }
+
+    public UUID getPaymentToken() {
+        return paymentToken;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
     }
 
     public String getGatewayResponse() {

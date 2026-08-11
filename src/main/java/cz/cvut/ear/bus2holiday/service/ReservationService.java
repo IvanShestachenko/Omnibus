@@ -288,8 +288,7 @@ public class ReservationService {
                 payment.setStatus(PaymentStatus.REFUNDED);
                 payment.setGatewayResponse("{\"status\":\"refunded\",\"mock\":true}");
                 changed = true;
-            } else if (payment.getStatus() == PaymentStatus.PENDING
-                    || payment.getStatus() == PaymentStatus.PROCESSING) {
+            } else if (payment.getStatus() == PaymentStatus.PENDING) {
                 payment.setStatus(PaymentStatus.CANCELLED);
                 payment.setGatewayResponse("{\"status\":\"cancelled\",\"mock\":true}");
                 changed = true;

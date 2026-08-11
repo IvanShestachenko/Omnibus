@@ -65,8 +65,7 @@ public class PaymentService {
                 || !reservation.getCreatedAt().isAfter(paymentCutoff)) {
             boolean cancelledPayment = false;
             for (Payment payment : existingPayments) {
-                if (payment.getStatus() == PaymentStatus.PENDING
-                        || payment.getStatus() == PaymentStatus.PROCESSING) {
+                if (payment.getStatus() == PaymentStatus.PENDING) {
                     payment.setStatus(PaymentStatus.CANCELLED);
                     payment.setGatewayResponse(
                             "{\"status\":\"cancelled\",\"reason\":\"reservation_expired\",\"mock\":true}");
@@ -87,9 +86,7 @@ public class PaymentService {
                 existingPayments.stream()
                         .anyMatch(
                                 payment ->
-                                        payment.getStatus() == PaymentStatus.PENDING
-                                                || payment.getStatus()
-                                                        == PaymentStatus.PROCESSING);
+                                        payment.getStatus() == PaymentStatus.PENDING);
         if (hasPaymentInProgress) {
             throw new IllegalStateException("A payment is already in progress");
         }
@@ -97,8 +94,8 @@ public class PaymentService {
         String transactionId = UUID.randomUUID().toString();
 
         Payment payment = new Payment();
-        payment.setReservation(reservation);
-        payment.setUser(reservation.getUser());
+        payment.setReservationId(reservation.getId());
+        payment.setUserId(reservation.getUser().getId());
         payment.setAmount(reservation.getTotalAmount());
         // Reservation totals are calculated and persisted in the application's EUR base currency.
         // User currency preferences are presentation-only until an authoritative FX service exists.
