@@ -26,8 +26,18 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (allowedRoles && user && !allowedRoles.includes(user.role)) {
-    return <Navigate to="/" replace />;
+  if (allowedRoles) {
+    if (!user) {
+      return <Navigate to="/login" state={{ from: location }} replace />;
+    }
+
+    const hasAllowedRole =
+      allowedRoles.includes(user.role) ||
+      (user.role === 'super_admin' && allowedRoles.includes('admin'));
+
+    if (!hasAllowedRole) {
+      return <Navigate to="/" replace />;
+    }
   }
 
   return <>{children}</>;

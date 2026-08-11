@@ -14,9 +14,9 @@ public class ReservationMapper {
         var trip = reservation.getTrip();
         String driverName =
                 trip.getDriver() != null
-                        ? trip.getDriver().getUser().getFirstName()
+                        ? trip.getDriver().getFirstName()
                                 + " "
-                                + trip.getDriver().getUser().getLastName()
+                                + trip.getDriver().getLastName()
                         : null;
         String busName = trip.getBus() != null 
                 ? trip.getBus().getManufacturer() + " " + trip.getBus().getModel() 

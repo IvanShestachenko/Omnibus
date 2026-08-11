@@ -1,5 +1,6 @@
 HELP.md
 target/
+.m2/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
@@ -34,3 +35,20 @@ build/
 .vscode/
 src/main/resources/data.sql
 .claude/
+
+### Local environment and secrets ###
+.env
+.env.*
+!.env.example
+.local/
+*.pem
+*.pem.b64
+jwt-*-prod*
+!src/test/resources/keys/test-private.pem
+!src/test/resources/keys/test-public.pem
+
+### GitLab Runner - config.toml carries a persistent auth token, must never land in repo ###
+config.toml
+.runner_system_id
+.kube/
+

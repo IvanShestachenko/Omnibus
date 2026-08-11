@@ -6,12 +6,14 @@ import cz.cvut.ear.bus2holiday.dao.RouteRepository;
 import cz.cvut.ear.bus2holiday.dao.TripRepository;
 import cz.cvut.ear.bus2holiday.model.Bus;
 import cz.cvut.ear.bus2holiday.model.Driver;
+import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.Route;
 import cz.cvut.ear.bus2holiday.model.Trip;
 import cz.cvut.ear.bus2holiday.model.User;
 import cz.cvut.ear.bus2holiday.model.RouteStop;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -35,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 
 @Component
+@Profile("demo")
 public class DatabaseSeeder implements CommandLineRunner {
 
     private final RouteRepository routeRepository;
@@ -71,8 +74,12 @@ public class DatabaseSeeder implements CommandLineRunner {
             return;
         }
 
-        // 1. Seed users if not present
-        Integer userCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM \"user\" WHERE role = 'user'", Integer.class);
+        // 1. Seed users if not present ("regular" user = has no driver/admin row)
+        Integer userCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM \"user\" u WHERE "
+                        + "NOT EXISTS (SELECT 1 FROM driver d WHERE d.user_id = u.id) AND "
+                        + "NOT EXISTS (SELECT 1 FROM admin a WHERE a.user_id = u.id)",
+                Integer.class);
         if (userCount == null || userCount == 0) {
             List<TempUserDto> usersToSave = new ArrayList<>();
             String[] firstNames = {"John", "Emma", "Michael", "Sophia", "William", "Olivia", "James", "Ava", "David", "Isabella", "Richard", "Mia", "Joseph", "Charlotte", "Thomas", "Amelia", "Charles", "Evelyn", "Daniel", "Abigail"};
@@ -87,8 +94,8 @@ public class DatabaseSeeder implements CommandLineRunner {
                 usersToSave.add(new TempUserDto(firstName, lastName, email, phone, passwordHash));
             }
 
-            String userSql = "INSERT INTO \"user\" (first_name, last_name, email, password_hash, phone, preferred_currency, role, created_at, updated_at) " +
-                             "VALUES (?, ?, ?, ?, ?, 'EUR', 'user', NOW(), NOW())";
+            String userSql = "INSERT INTO \"user\" (first_name, last_name, email, password_hash, phone, preferred_currency, created_at, updated_at) " +
+                             "VALUES (?, ?, ?, ?, ?, 'EUR', NOW(), NOW())";
             
             jdbcTemplate.batchUpdate(userSql, new BatchPreparedStatementSetter() {
                 @Override
@@ -106,11 +113,24 @@ public class DatabaseSeeder implements CommandLineRunner {
                     return usersToSave.size();
                 }
             });
+
+            // JOINED inheritance requires every "user" row to have a matching leaf-table row
+            // (Passenger/Driver/Admin/...), or Hibernate can't resolve it to a concrete type.
+            jdbcTemplate.update(
+                    "INSERT INTO passenger (user_id) "
+                            + "SELECT id FROM \"user\" u WHERE "
+                            + "NOT EXISTS (SELECT 1 FROM driver d WHERE d.user_id = u.id) AND "
+                            + "NOT EXISTS (SELECT 1 FROM admin a WHERE a.user_id = u.id) "
+                            + "ON CONFLICT (user_id) DO NOTHING");
         }
 
-        // Fetch user pool
-        List<User> userPool = jdbcTemplate.query("SELECT id, first_name, last_name FROM \"user\" WHERE role = 'user'", (rs, rowNum) -> {
-            User u = new User();
+        // Fetch user pool ("regular" user = has no driver/admin row)
+        List<User> userPool = jdbcTemplate.query(
+                "SELECT id, first_name, last_name FROM \"user\" u WHERE "
+                        + "NOT EXISTS (SELECT 1 FROM driver d WHERE d.user_id = u.id) AND "
+                        + "NOT EXISTS (SELECT 1 FROM admin a WHERE a.user_id = u.id)",
+                (rs, rowNum) -> {
+            User u = new Passenger();
             u.setId(rs.getLong("id"));
             u.setFirstName(rs.getString("first_name"));
             u.setLastName(rs.getString("last_name"));
@@ -176,7 +196,7 @@ public class DatabaseSeeder implements CommandLineRunner {
                     tripsToSave.add(new TempTripDto(
                             route.getId(),
                             bus.getId(),
-                            driver.getUserId(),
+                            driver.getId(),
                             priceKoefficient,
                             isReverse,
                             depDateTime,

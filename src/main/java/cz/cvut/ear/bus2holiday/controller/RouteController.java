@@ -44,7 +44,7 @@ public class RouteController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    @PreAuthorize("hasRole('ROLE_SUPER_ADMIN')")
     public ResponseEntity<RouteResponse> createRoute(@RequestBody Route route) {
         Route created = routeService.create(route);
         return ResponseEntity.created(URI.create("/api/routes/" + created.getId()))
@@ -52,21 +52,21 @@ public class RouteController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    @PreAuthorize("hasRole('ROLE_SUPER_ADMIN')")
     public ResponseEntity<RouteResponse> updateRoute(
             @PathVariable Long id, @RequestBody Route route) {
         return ResponseEntity.ok(routeMapper.toResponse(routeService.update(id, route)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    @PreAuthorize("hasRole('ROLE_SUPER_ADMIN')")
     public ResponseEntity<Void> deleteRoute(@PathVariable Long id) {
         routeService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/stops")
-    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    @PreAuthorize("hasRole('ROLE_SUPER_ADMIN')")
     public ResponseEntity<RouteResponse> addStop(
             @PathVariable Long id, @RequestBody RouteStop stop) {
         routeService.addStop(id, stop);
@@ -76,7 +76,7 @@ public class RouteController {
     }
 
     @DeleteMapping("/{id}/stops/{stopId}")
-    @PreAuthorize("hasRole('ROLE_ADMIN')")
+    @PreAuthorize("hasRole('ROLE_SUPER_ADMIN')")
     public ResponseEntity<Void> removeStop(@PathVariable Long id, @PathVariable Long stopId) {
         routeService.removeStop(id, stopId);
         return ResponseEntity.noContent().build();

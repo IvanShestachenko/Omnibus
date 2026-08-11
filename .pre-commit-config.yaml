@@ -5,7 +5,14 @@ repos:
       - id: check-yaml
       - id: check-json
       - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+        args: [ "--maxkb=1024" ]
+      - id: detect-private-key
+        exclude: ^src/test/resources/keys/test-private\.pem$
       - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [ "--fix=lf" ]
       - id: trailing-whitespace
 
   - repo: https://github.com/macisamuele/language-formatters-pre-commit-hooks
@@ -19,6 +26,11 @@ repos:
     hooks:
       - id: mvn-verify
         name: Maven Verify (without tests)
-        entry: mvn verify -DskipTests=true
+        entry: ./mvnw -B --no-transfer-progress verify -DskipTests=true
+        language: system
+        pass_filenames: false
+      - id: frontend-lint
+        name: Frontend ESLint
+        entry: npm --prefix frontend run lint
         language: system
         pass_filenames: false

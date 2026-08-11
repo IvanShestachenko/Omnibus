@@ -23,7 +23,7 @@ public class Payment extends BaseEntity {
     private BigDecimal refundedAmount = BigDecimal.ZERO;
 
     @Column(nullable = false, length = 3)
-    private String currency = "CZK";
+    private String currency = "EUR";
 
     @Column(name = "transaction_id", unique = true, length = 255)
     private String transactionId;

@@ -2,23 +2,34 @@ stages:
   - test
   - build
   - docker
+  - deploy
+
+workflow:
+  auto_cancel:
+    on_new_commit: conservative
+
+default:
+  interruptible: true
 
 variables:
-  MAVEN_CLI_OPTS: "-B -e -U"
-  TESTCONTAINERS_CHECKS_DISABLE: "true"
+  MAVEN_CLI_OPTS: "-B -e --no-transfer-progress"
   MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
-  POSTGRES_DB: bus2holiday
-  POSTGRES_USER: thera
-  POSTGRES_PASSWORD: 1702
+  MAVEN_USER_HOME: "$CI_PROJECT_DIR/.m2"
+  NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/frontend/.npm"
+  TESTCONTAINERS_CHECKS_DISABLE: "true"
+  TESTCONTAINERS_RYUK_DISABLED: "true"
   DOCKER_HOST: tcp://docker:2375
   DOCKER_TLS_CERTDIR: ""
-  TESTCONTAINERS_RYUK_DISABLED: "true"
+  DOCKER_BUILDKIT: "1"
 
 cache:
+  key: "$CI_COMMIT_REF_SLUG"
   paths:
     - .m2/repository
+    - .m2/wrapper
+    - frontend/.npm
 
-test:
+backend-test:
   stage: test
   image: maven:3.9.9-eclipse-temurin-21
   services:
@@ -26,37 +37,202 @@ test:
       alias: docker
       command: ["--tls=false"]
   before_script:
-    - apt-get update && apt-get install -y docker.io || true
+    - apt-get update
+    - apt-get install -y --no-install-recommends docker.io
+    - chmod 0755 mvnw
   script:
-    - mvn $MAVEN_CLI_OPTS test
+    - ./mvnw $MAVEN_CLI_OPTS test
   artifacts:
+    when: always
     reports:
       junit: target/surefire-reports/TEST-*.xml
 
-build:
+frontend-lint:
+  stage: test
+  image: node:22.14.0-alpine
+  before_script:
+    - cd frontend
+    - npm ci --no-audit --no-fund
+  script:
+    - npm run lint
+
+frontend-audit:
+  stage: test
+  image: node:22.14.0-alpine
+  script:
+    - cd frontend
+    - npm run audit:prod
+
+backend-build:
   stage: build
   image: maven:3.9.9-eclipse-temurin-21
+  before_script:
+    - chmod 0755 mvnw
   script:
-    - mvn $MAVEN_CLI_OPTS package -DskipTests
+    - ./mvnw $MAVEN_CLI_OPTS package -DskipTests
   artifacts:
     paths:
       - target/*.jar
     expire_in: 1 week
 
+gateway-build:
+  stage: build
+  image: maven:3.9.9-eclipse-temurin-21
+  before_script:
+    - chmod 0755 mvnw
+  script:
+    - ./mvnw $MAVEN_CLI_OPTS -f gateway/pom.xml package -DskipTests
+  artifacts:
+    paths:
+      - gateway/target/*.jar
+    expire_in: 1 week
+
+frontend-build:
+  stage: build
+  image: node:22.14.0-alpine
+  before_script:
+    - cd frontend
+    - npm ci --no-audit --no-fund
+  script:
+    - 'export VITE_API_BASE_URL="${VITE_API_BASE_URL:-https://ci-build.invalid/api}"'
+    - npm run build
+  artifacts:
+    paths:
+      - frontend/dist
+    expire_in: 1 week
+
+gateway-image-check:
+  stage: docker
+  image: docker:25.0.3
+  services:
+    - name: docker:25.0.3-dind
+      alias: docker
+      command: ["--tls=false"]
+  script:
+    - docker build --pull -f gateway/Dockerfile -t "api-gateway:ci-$CI_COMMIT_SHA" .
+  except:
+    - main
+
 docker-build:
   stage: docker
   image: docker:25.0.3
   services:
-    - docker:25.0.3-dind
+    - name: docker:25.0.3-dind
+      alias: docker
+      command: ["--tls=false"]
   script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
-    - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA .
-    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
-    - |
-      if [ "$CI_COMMIT_BRANCH" == "$CI_DEFAULT_BRANCH" ]; then
-        docker tag $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA $CI_REGISTRY_IMAGE:latest
-        docker push $CI_REGISTRY_IMAGE:latest
-      fi
+    - test -n "$CI_REGISTRY"
+    - test -n "$CI_REGISTRY_IMAGE"
+    - test -n "$CI_REGISTRY_USER"
+    - test -n "$CI_REGISTRY_PASSWORD"
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build --pull -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+    - docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:latest"
+    - docker push "$CI_REGISTRY_IMAGE:latest"
+    - docker build --pull -f gateway/Dockerfile -t "$CI_REGISTRY_IMAGE/api-gateway:$CI_COMMIT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE/api-gateway:$CI_COMMIT_SHA"
+    - docker tag "$CI_REGISTRY_IMAGE/api-gateway:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE/api-gateway:latest"
+    - docker push "$CI_REGISTRY_IMAGE/api-gateway:latest"
   only:
     - main
-    - develop
+
+deploy-k3s:
+  stage: deploy
+  image: alpine/k8s:1.30.0
+  interruptible: false
+  resource_group: k3s-production
+  before_script:
+    - apk add --no-cache gettext
+  script:
+    - |
+      set -eu
+
+      : "${KUBE_CONFIG:?KUBE_CONFIG is required}"
+      : "${DB_USER:?DB_USER is required}"
+      : "${DB_PASSWORD:?DB_PASSWORD is required}"
+      : "${JWT_PRIVATE_KEY_B64:?JWT_PRIVATE_KEY_B64 is required}"
+      : "${JWT_PUBLIC_KEY_B64:?JWT_PUBLIC_KEY_B64 is required}"
+      : "${INGRESS_HOST:?INGRESS_HOST is required}"
+      : "${TLS_CLUSTER_ISSUER:?TLS_CLUSTER_ISSUER is required}"
+      : "${CI_REGISTRY:?CI_REGISTRY is required}"
+      : "${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is required}"
+      : "${CI_REGISTRY_USER:?CI_REGISTRY_USER is required}"
+      : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD is required}"
+      : "${CI_COMMIT_SHA:?CI_COMMIT_SHA is required}"
+
+      printf '%s' "$JWT_PRIVATE_KEY_B64" | base64 -d >/dev/null
+      printf '%s' "$JWT_PUBLIC_KEY_B64" | base64 -d >/dev/null
+
+      mkdir -p "$CI_PROJECT_DIR/.kube"
+      printf '%s' "$KUBE_CONFIG" | base64 -d >"$CI_PROJECT_DIR/.kube/config"
+      chmod 0600 "$CI_PROJECT_DIR/.kube/config"
+      export KUBECONFIG="$CI_PROJECT_DIR/.kube/config"
+
+      kubectl config current-context
+      kubectl apply -f k8s/namespace.yaml
+
+      kubectl create secret docker-registry gitlab-registry \
+        --docker-server="$CI_REGISTRY" \
+        --docker-username="$CI_REGISTRY_USER" \
+        --docker-password="$CI_REGISTRY_PASSWORD" \
+        -n omnibus --dry-run=client -o yaml | kubectl apply -f -
+
+      envsubst '${DB_USER} ${DB_PASSWORD}' \
+        <k8s/db-secret.template.yaml | kubectl apply -f -
+      envsubst '${JWT_PRIVATE_KEY_B64} ${JWT_PUBLIC_KEY_B64}' \
+        <k8s/jwt-secret.template.yaml | kubectl apply -f -
+      kubectl apply -f k8s/backend-config.yaml
+      kubectl apply -f k8s/postgres-statefulset.yaml
+      kubectl apply -f k8s/kafka.yaml
+      kubectl rollout status statefulset/postgres -n omnibus --timeout=180s
+      kubectl rollout status statefulset/kafka -n omnibus --timeout=240s
+
+      kafka_topics='/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092'
+      kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
+        --create --if-not-exists --topic omnibus.cache-invalidation \
+        --partitions 1 --replication-factor 1 \
+        --config cleanup.policy=delete \
+        --config retention.ms=86400000 \
+        --config retention.bytes=268435456 \
+        --config segment.bytes=67108864
+      kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
+        --create --if-not-exists --topic __debezium-heartbeat.omnibus-cdc \
+        --partitions 1 --replication-factor 1 \
+        --config cleanup.policy=delete --config retention.ms=3600000
+      for topic in omnibus-connect-configs omnibus-connect-offsets omnibus-connect-status; do
+        kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
+          --create --if-not-exists --topic "$topic" \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+      done
+
+      envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
+        <k8s/backend-deployment.yaml | kubectl apply -f -
+      kubectl rollout status deployment/backend -n omnibus --timeout=300s
+
+      kubectl create configmap omnibus-debezium-connector \
+        --from-file=omnibus-postgres-connector.json=deploy/debezium/omnibus-postgres-connector.json \
+        -n omnibus --dry-run=client -o yaml | kubectl apply -f -
+      kubectl apply -f k8s/debezium-connect.yaml
+      kubectl rollout status deployment/debezium-connect -n omnibus --timeout=300s
+      kubectl delete job/debezium-register -n omnibus --ignore-not-found
+      kubectl apply -f k8s/debezium-register-job.yaml
+      kubectl wait --for=condition=complete job/debezium-register -n omnibus --timeout=180s
+      # The connector is created after Flyway on a fresh cluster. Replace every backend pod once
+      # so no local cache entry loaded during that bootstrap interval can survive.
+      kubectl rollout restart deployment/backend -n omnibus
+      kubectl rollout status deployment/backend -n omnibus --timeout=300s
+
+      envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
+        <k8s/gateway-deployment.yaml | kubectl apply -f -
+      kubectl rollout status deployment/api-gateway -n omnibus --timeout=300s
+      kubectl exec deployment/api-gateway -n omnibus -- \
+        curl --fail --silent --show-error \
+        http://127.0.0.1:8080/api/routes/popular >/dev/null
+
+      envsubst '${INGRESS_HOST} ${TLS_CLUSTER_ISSUER}' \
+        <k8s/ingress.yaml | kubectl apply -f -
+  tags:
+    - k3d-local
+  only:
+    - main

@@ -16,7 +16,6 @@ import cz.cvut.ear.bus2holiday.dto.response.AuthResponse;
 import cz.cvut.ear.bus2holiday.model.*;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 import cz.cvut.ear.bus2holiday.model.enums.TripStatus;
-import cz.cvut.ear.bus2holiday.model.enums.UserRole;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,12 +61,11 @@ public class ReservationControllerIntegrationTest extends TestContainerConfig {
     @BeforeEach
     void setUp() throws Exception {
 
-        testUser = new User();
+        testUser = new Passenger();
         testUser.setEmail("traveler@test.com");
         testUser.setPasswordHash(passwordEncoder.encode("password123"));
         testUser.setFirstName("John");
         testUser.setLastName("Traveler");
-        testUser.setRole(UserRole.user);
         testUser = userRepo.save(testUser);
 
         MvcResult loginResult =
@@ -95,16 +93,11 @@ public class ReservationControllerIntegrationTest extends TestContainerConfig {
         bus.setSeatLayout("{\"categories\":{\"PANORAMIC\":[\"1A\",\"1B\"]}}");
         busRepo.save(bus);
 
-        User du = new User();
-        du.setEmail("driver@test.com");
-        du.setPasswordHash(passwordEncoder.encode("password123"));
-        du.setFirstName("Driver");
-        du.setLastName("Test");
-        du.setRole(UserRole.driver);
-        User savedDu = userRepo.save(du);
-
         Driver driver = new Driver();
-        driver.setUser(savedDu);
+        driver.setEmail("driver@test.com");
+        driver.setPasswordHash(passwordEncoder.encode("password123"));
+        driver.setFirstName("Driver");
+        driver.setLastName("Test");
         driver.setLicenseNumber("DL-12345");
         driver.setLicenseExpiry(LocalDate.now().plusYears(5));
         driver.setAvailable(true);

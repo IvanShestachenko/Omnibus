@@ -1,0 +1,10 @@
+spring:
+  config:
+    activate:
+      on-profile: demo
+  sql:
+    init:
+      mode: always
+
+# DatabaseSeeder is also profile-gated. Activating this profile is therefore the single explicit
+# opt-in that loads the base data.sql fixtures and expands them into the larger demo dataset.

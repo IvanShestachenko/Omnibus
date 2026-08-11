@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          public-key-location: ${JWT_PUBLIC_KEY}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: core-backend
+              uri: ${BACKEND_URI:http://localhost:8081}
+              predicates:
+                - Path=/api/**
+              filters:
+                - "DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin, RETAIN_FIRST"
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: none
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+gateway:
+  rate-limit:
+    enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
+    requests-per-window: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:5000}
+    window: ${GATEWAY_RATE_LIMIT_WINDOW:5m}
+    max-clients: ${GATEWAY_RATE_LIMIT_MAX_CLIENTS:10000}
+    trusted-proxy-hops: ${GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS:0}

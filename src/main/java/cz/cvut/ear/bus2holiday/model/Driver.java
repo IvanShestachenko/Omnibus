@@ -2,29 +2,14 @@ package cz.cvut.ear.bus2holiday.model;
 
 import jakarta.persistence.*;
 
-import org.hibernate.annotations.CreationTimestamp;
-
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
 @Entity
 @Table(name = "driver")
-public class Driver {
-
-    @Id
-    @Column(name = "user_id")
-    private Long userId;
-
-    @OneToOne
-    @MapsId
-    @JoinColumn(name = "user_id")
-    private User user;
-
-    public void setUser(User user) {
-        this.user = user;
-    }
+@PrimaryKeyJoinColumn(name = "user_id")
+public class Driver extends User {
 
     @Column(name = "license_number", nullable = false, unique = true, length = 50)
     private String licenseNumber;
@@ -34,10 +19,6 @@ public class Driver {
 
     @Column(name = "is_available", nullable = false)
     private boolean isAvailable = true;
-
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private OffsetDateTime createdAt;
 
     @OneToMany(mappedBy = "driver")
     private Set<Trip> trips = new HashSet<>();
@@ -50,16 +31,9 @@ public class Driver {
             inverseJoinColumns = @JoinColumn(name = "route_id"))
     private Set<Route> routes = new HashSet<>();
 
-    public Long getUserId() {
-        return userId;
-    }
-
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
-
-    public User getUser() {
-        return user;
+    @Override
+    public String getRoleName() {
+        return "driver";
     }
 
     public String getLicenseNumber() {
@@ -86,14 +60,6 @@ public class Driver {
         isAvailable = available;
     }
 
-    public OffsetDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(OffsetDateTime createdAt) {
-        this.createdAt = createdAt;
-    }
-
     public Set<Trip> getTrips() {
         return trips;
     }
@@ -108,18 +74,5 @@ public class Driver {
 
     public void setRoutes(Set<Route> routes) {
         this.routes = routes;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        Driver driver = (Driver) o;
-        return userId != null && userId.equals(driver.userId);
-    }
-
-    @Override
-    public int hashCode() {
-        return userId != null ? userId.hashCode() : getClass().hashCode();
     }
 }

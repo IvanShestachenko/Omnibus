@@ -78,7 +78,7 @@ public class DriverController {
     @PreAuthorize("hasRole('ROLE_ADMIN')")
     public ResponseEntity<DriverResponse> createDriver(@RequestBody Driver driver) {
         Driver created = driverService.create(driver);
-        return ResponseEntity.created(URI.create("/api/drivers/" + created.getUserId()))
+        return ResponseEntity.created(URI.create("/api/drivers/" + created.getId()))
                 .body(driverMapper.toResponse(created));
     }
 

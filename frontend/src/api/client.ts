@@ -1,6 +1,12 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api';
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const API_BASE_URL =
+  configuredApiBaseUrl || (import.meta.env.DEV ? 'http://localhost:8081/api' : '');
+
+if (!API_BASE_URL) {
+  throw new Error('VITE_API_BASE_URL is required for production builds');
+}
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -31,9 +37,20 @@ api.interceptors.response.use(
       // Don't clear auth on login attempts — 401 there means wrong password
       const url = error.config?.url || '';
       if (!url.includes('/auth/login')) {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        window.dispatchEvent(new Event('unauthorized-logout'));
+        const currentToken = localStorage.getItem('token');
+        const requestAuthorization =
+          error.config?.headers?.Authorization ??
+          error.config?.headers?.get?.('Authorization');
+        const requestUsedCurrentToken =
+          currentToken !== null &&
+          String(requestAuthorization) === `Bearer ${currentToken}`;
+
+        // A late 401 from an older request must not clear a session established afterwards.
+        if (currentToken === null || requestUsedCurrentToken) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          window.dispatchEvent(new Event('unauthorized-logout'));
+        }
       }
     }
     return Promise.reject(error);
