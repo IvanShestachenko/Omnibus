@@ -77,12 +77,12 @@ public final class RateLimitFilter implements WebFilter, Ordered {
         String traceId = exchange.getAttributeOrDefault(
                 TraceIdFilter.TRACE_ID_ATTRIBUTE, "unknown");
         if (decision.firstRejection()) {
-            LOG.warn(
-                    "Rate limit reached: client={}, limit={}, resetAt={}, traceId={}",
-                    clientKey,
-                    decision.limit(),
-                    decision.resetAt(),
-                    traceId);
+            LOG.atWarn()
+                    .addKeyValue("event.action", "rate_limit_rejected")
+                    .addKeyValue("trace.id", traceId)
+                    .addKeyValue("rate_limit.limit", decision.limit())
+                    .addKeyValue("rate_limit.reset_at", decision.resetAt().toString())
+                    .log("Gateway rate limit reached");
         }
 
         return writeRejection(exchange, decision, traceId);

@@ -48,6 +48,8 @@ spec:
               value: file:/etc/omnibus/jwt/public.pem
             - name: GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS
               value: "1"
+            - name: CONSOLE_LOG_STRUCTURED_FORMAT
+              value: ecs
           volumeMounts:
             - name: jwt-public-key
               mountPath: /etc/omnibus/jwt
