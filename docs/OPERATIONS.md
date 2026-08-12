@@ -204,6 +204,87 @@ These logs are already suitable for a later Fluent Bit → Elasticsearch pipelin
 not required for normal application startup and is deliberately kept out of this lightweight
 deployment slice.
 
+### Backend autoscaling and Gateway shielding demo
+
+The k3s deployment applies an `autoscaling/v2` HPA to the backend Deployment. It keeps one backend
+pod while idle, targets 30% of the container's existing `250m` CPU request, and can scale to three
+pods. Scale-up can double the current replica count every 15 seconds. Scale-down waits five minutes
+and then removes no more than one pod per minute, leaving the scaled topology visible after the
+load stops. The backend Deployment intentionally omits `spec.replicas` so subsequent applies do not
+fight the HPA.
+
+The HPA uses the resource metrics API. k3s normally packages Metrics Server, but it can be disabled;
+the deployment pipeline therefore stops before changing the namespace if
+`v1beta1.metrics.k8s.io` is not Available. Check the cluster before a demonstration:
+
+```bash
+kubectl get apiservice v1beta1.metrics.k8s.io
+kubectl get hpa/backend -n omnibus
+kubectl top pods -n omnibus -l app=backend
+kubectl get deployment/api-gateway deployment/backend -n omnibus
+```
+
+Start only when the Gateway is stable at exactly one Ready replica and the backend has returned to
+one Ready replica. The Gateway cannot be autoscaled safely yet: each process owns an independent
+fixed-window limiter, so two Gateway pods would double the effective client quota. Use one load
+generator behind one client IP, do not roll out the Gateway during the run, and avoid other API
+traffic from that IP. The default acceptance counts also require a fresh five-minute rate-limit
+window. Wait for the previous `Retry-After` period, or restart the isolated teaching Gateway once
+before the run and wait for its rollout to finish.
+
+The demonstration script is deliberately guarded against accidental remote traffic. Pass the
+public Trip Search endpoint and explicitly acknowledge a non-loopback target:
+
+```bash
+./scripts/demo-hpa-rate-limit.sh \
+  --endpoint "https://${INGRESS_HOST}/api/trips/search" \
+  --allow-remote
+```
+
+The script performs read-only public searches and does not modify Kubernetes objects or database
+records. It first verifies Metrics Server, an active HPA, one stable Gateway, and two idle CPU
+samples while the backend remains at one stable replica. It then executes two phases from the same
+process and client IP:
+
+1. The first 5,000 requests are paced over at least 90 seconds. Every request uses a unique,
+   normalized `fromCity`, so it misses the 512-entry local Caffeine cache and reaches the existing
+   PostgreSQL search rather than manufacturing load with a special endpoint. An unknown city
+   legitimately returns an empty `200` response, so demo records are not required.
+2. The next 15,000 requests are sent without pacing. The single Gateway has already consumed the
+   client quota, returns `429`, and prevents those requests from reaching the backend.
+
+While running, the script prints HPA CPU, current replicas, desired replicas, and Ready replicas.
+It exits successfully only after observing all 20,000 responses, exactly 5,000 `200` responses,
+exactly 15,000 `429` responses, no transport or other HTTP errors, an HPA desire of at least two
+replicas, and at least two Ready backend pods. Its final summary is the compact demonstration
+evidence. The same state can be inspected independently:
+
+```bash
+kubectl get hpa/backend -n omnibus --watch
+kubectl get pods -n omnibus -l app=backend --watch
+kubectl top pods -n omnibus -l app=backend --containers
+kubectl logs deployment/api-gateway -n omnibus \
+  | jq -c 'select(.http.response.status_code == 429)'
+```
+
+If the status counts differ, the usual cause is a previously consumed quota or concurrent traffic
+from the same IP. If HPA desired replicas stay at one, inspect `kubectl describe hpa/backend`, CPU
+samples, and node capacity. A very small VM can make the second or third backend pod `Pending`;
+the script requires Ready replicas so an unschedulable scale request cannot be presented as a
+successful demo. Scaling several pods on one node demonstrates concurrency and orchestration, not
+node-level high availability. Every new backend process starts with cold local caches and a unique
+CDC consumer group, then uses the existing PostgreSQL authorization fallback until its local
+projection is authoritative.
+
+To remove autoscaling rather than merely wait for the normal scale-down window:
+
+```bash
+kubectl delete hpa/backend -n omnibus
+kubectl scale deployment/backend -n omnibus --replicas=1
+```
+
+Reapplying `k8s/backend-hpa.yaml` restores the declared autoscaling policy.
+
 The Gateway verifies JWT signatures without database access. The backend then performs one small
 local revocation decision before creating its security context. On the healthy path there is no
 per-request PostgreSQL query. Each process snapshots every current account as `ACTIVE` or `BANNED`
@@ -306,6 +387,9 @@ Useful diagnostics:
 
 ```bash
 kubectl get pods -n omnibus
+kubectl get hpa/backend -n omnibus
+kubectl describe hpa/backend -n omnibus
+kubectl top pods -n omnibus -l app=backend
 kubectl describe deployment/backend -n omnibus
 kubectl describe deployment/api-gateway -n omnibus
 kubectl logs deployment/backend -n omnibus

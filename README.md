@@ -408,6 +408,10 @@ Already implemented:
   topic, and a unique consumer group per pod makes every replica invalidate its local copy.
 - **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
+- **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
+  from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
+  enough to trigger scaling, then verifies that the single Gateway rejects requests above its
+  5,000-request client quota.
 - **Asymmetric authentication:** RS256 signing and verification use externally
   mounted PEM files.
 - **API Gateway edge:** Traefik routes public API traffic through trace propagation,
