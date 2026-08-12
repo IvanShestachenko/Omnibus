@@ -169,6 +169,41 @@ The Gateway handles CORS before rate-limit or authentication errors are returned
 same `http://localhost:*` and `https://*.vercel.app` origin patterns as the backend and exposes
 trace, rate-limit, and retry headers to browser clients.
 
+### Correlated structured application logs
+
+Compose and k3s set `CONSOLE_LOG_STRUCTURED_FORMAT=ecs` for the application containers. Spring
+Boot therefore writes one JSON object per line and uses `spring.application.name` as
+`service.name`. Direct `spring-boot:run` commands keep the human-readable console format unless
+the same environment variable is exported explicitly.
+
+The Gateway creates a new `X-Trace-Id` for every request and writes one `http_request` access event
+for every `/api` response, including responses rejected before proxying. The backend validates the
+forwarded UUID, adds it to MDC for all logs produced while handling the request, returns the same
+header, and writes its own completion event. A request accepted by the Gateway can therefore be
+found in both services with one `trace.id`; a Gateway rejection has no backend event because it
+never reaches the backend.
+
+HTTP completion events expose only operational metadata: `trace.id`, `http.request.method`,
+`url.path`, `http.response.status_code`, `event.duration`, and `event.outcome`. Query strings,
+request and response bodies, authorization headers, JWTs, client addresses, and user data are not
+logged. The first rejected request in a rate-limit window also emits a `rate_limit_rejected`
+warning, while the access event records every individual `429` response.
+
+Useful JSON-log queries:
+
+```bash
+kubectl logs deployment/api-gateway -n omnibus \
+  | jq -c 'select(.event.action == "http_request")'
+kubectl logs deployment/backend -n omnibus \
+  | jq -c 'select(.trace.id == "replace-with-response-trace-id")'
+kubectl logs deployment/api-gateway -n omnibus \
+  | jq -c 'select(.http.response.status_code == 429)'
+```
+
+These logs are already suitable for a later Fluent Bit → Elasticsearch pipeline. That pipeline is
+not required for normal application startup and is deliberately kept out of this lightweight
+deployment slice.
+
 The Gateway verifies JWT signatures without database access. The backend then performs one small
 local revocation decision before creating its security context. On the healthy path there is no
 per-request PostgreSQL query. Each process snapshots every current account as `ACTIVE` or `BANNED`

@@ -413,6 +413,9 @@ Already implemented:
 - **API Gateway edge:** Traefik routes public API traffic through trace propagation,
   CORS handling, per-client rate limiting, and public-key JWT validation before the internal
   backend.
+- **Correlated application logs:** Gateway and backend emit one structured access event per API
+  response and share the Gateway-generated `X-Trace-Id`. Container deployments use Spring Boot's
+  built-in ECS JSON format without an additional logging dependency.
 
 Roadmap:
 
@@ -423,7 +426,9 @@ Roadmap:
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
 - **Authorization hardening:** Move the teaching blacklist projection to a durable compacted state model if account identifiers ever become reusable or JWT lifetime exceeds CDC retention.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
-- **Distributed logging & observability:** Integrating a centralized logging pipeline using Fluent Bit (log shipping), Elasticsearch (log database), and Kibana UI (visualization), along with implementing structured console log outputs in controllers and services.
+- **Centralized logging & observability:** Shipping the existing ECS application logs through
+  Fluent Bit to Elasticsearch and exposing a small Kibana dashboard for trace lookup, rate-limit
+  responses, and CDC/cache events.
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.
 
 ---

@@ -26,6 +26,7 @@ services:
       CDC_TOPIC: omnibus.cache-invalidation
       CDC_INSTANCE_ID: compose
       TRIP_SEARCH_CACHE_ENABLED: "true"
+      CONSOLE_LOG_STRUCTURED_FORMAT: ecs
     volumes:
       - jwt_keys:/run/secrets/jwt:ro
     read_only: true
