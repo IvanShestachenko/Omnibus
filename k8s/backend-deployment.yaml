@@ -4,7 +4,6 @@ metadata:
   name: backend
   namespace: omnibus
 spec:
-  replicas: 1
   revisionHistoryLimit: 3
   progressDeadlineSeconds: 300
   strategy:
