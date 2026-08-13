@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: payment-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          public-key-location: ${JWT_PUBLIC_KEY}
+
+server:
+  port: ${PORT:8082}
+  shutdown: graceful
+
+payment:
+  core:
+    base-url: ${CORE_BACKEND_URI:http://localhost:8081}
+    system-token: ${INTERNAL_SYSTEM_TOKEN:}
+    connect-timeout: ${CORE_CONNECT_TIMEOUT:1s}
+    read-timeout: ${CORE_READ_TIMEOUT:3s}
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
