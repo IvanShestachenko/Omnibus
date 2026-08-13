@@ -37,6 +37,8 @@ payment:
     system-token: ${INTERNAL_SYSTEM_TOKEN:}
     connect-timeout: ${CORE_CONNECT_TIMEOUT:1s}
     read-timeout: ${CORE_READ_TIMEOUT:3s}
+  gateway:
+    provider: ${PAYMENT_GATEWAY_PROVIDER:mock}
 
 management:
   endpoint:
