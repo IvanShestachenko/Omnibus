@@ -1,0 +1,24 @@
+=== DIAGRAM NAME: Payment state machine ===
+
+=== ELEMENTS (STATES & PSEUDO-STATES) ===
+- Type: [State] | Name: "Completed" | Position: [Left=491;Top=471;Right=611;Bottom=531;]
+- Type: [PseudoState (initial)] | Name: "Initial" | Position: [Left=541;Top=78;Right=561;Bottom=98;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=672;Top=727;Right=692;Bottom=747;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=837;Top=608;Right=857;Bottom=628;]
+- Type: [State] | Name: "Pending" | Position: [Left=491;Top=223;Right=611;Bottom=283;]
+- Type: [State] | Name: "Refunded" | Position: [Left=622;Top=608;Right=742;Bottom=668;]
+- Type: [State] | Name: "Cancelled" | Position: [Left=196;Top=471;Right=316;Bottom=531;]
+- Type: [State] | Name: "Failed" | Position: [Left=787;Top=471;Right=907;Bottom=531;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=506;Top=608;Right=526;Bottom=628;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=246;Top=608;Right=266;Bottom=628;]
+
+=== TRANSITIONS (STATE FLOWS) ===
+- Event: "Unnamed Transition" | Source: "Failed" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Pending" -> Target: "Failed" | Guard: [Stripe returns card_declined || 3DS authentication_failure || transaction 404] | Effect: [None]
+- Event: "initiatePayment" | Source: "Initial" -> Target: "Pending" | Guard: [hasRole('ROLE_PASSENGER') && isOwner && reservation.status == PENDING && trip.status IN ('SCHEDULED', 'IN_PROGRESS' && noPaymentWithStatusIn('PENDING', 'COMPLETED' for the current user)] | Effect: [persist Payment(status: PENDING)]
+- Event: "Unnamed Transition" | Source: "Pending" -> Target: "Cancelled" | Guard: [2-factor payment auth passed - Stripe GET /payment_intents/{id} returns status == 'succeeded'] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Cancelled" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "refundPayment" | Source: "Completed" -> Target: "Refunded" | Guard: [ReservationUpdated(status: CANCELLED || status: TIMED_OUT) event consumed && Stripe POST /refunds returns 200 OK] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Completed" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "cancelUncapturedPayment" | Source: "Pending" -> Target: "Completed" | Guard: [ReservationUpdated(status: TIMED_OUT) event consumed && Stripe GET status == 'requires_action' && Stripe POST /payment_intents/{id}/cancel returns 200 OK] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Refunded" -> Target: "Final" | Guard: [None] | Effect: [None]

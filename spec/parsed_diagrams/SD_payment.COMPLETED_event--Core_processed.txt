@@ -1,0 +1,28 @@
+=== DIAGRAM NAME: Payment.COMPLETED event --> Core ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Kafka reservations topic (Type: Sequence) | Position: [Left=627;Top=50;Right=718;Bottom=1387;]
+- Kafka payments topic (Type: Sequence) | Position: [Left=437;Top=50;Right=527;Bottom=1387;]
+- PostgreSQL DB: core backend schema (Type: Sequence) | Position: [Left=253;Top=50;Right=340;Bottom=1387;]
+- Core Booking module (Type: Sequence) | Position: [Left=44;Top=50;Right=141;Bottom=1387;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: reservationStatus == PENDING AND  tripStatus == SHEDULED OR reservationStatus == PENDING AND  tripStatus == CANCELLED OR reservationStatus == TIMED_OUT) | Position: [Left=17;Top=539;Right=783;Bottom=1234;]
+
+=== NOTES ===
+- Content: "This is the unique exceptional scenario where a reservation transitions directly from PENDING to CANCELLED, bypassing the CONFIRMED state (unlike the standard state machine path for all other cases), avoiding sending a false booking confirmation email. The custom cancel_reason = TRIP_CANCELLED_DURING_PAYMENT enables the Notification Service to reflect in the cancellation email that payment was just received, but the trip was cancelled by operator and a full refund will be processed shortly." | Attached To: [Message (SQL update reservation status to CANCELLED, cancel_reason = 'TRIP_CANCELLED_DURING_PAYMENT')]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Core Booking module -> Kafka payments topic : poll next single record | Coords: [PtStartX=97;PtStartY=-171;PtEndX=477;PtEndY=-171;]
+2. [Synchronous, Call] Kafka payments topic -> Core Booking module : Consume PaymentUpdated fat event (status: COMPLETED) | Coords: [PtStartX=477;PtStartY=-248;PtEndX=97;PtEndY=-248;]
+3. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : BEGIN TRANSACTION | Coords: [PtStartX=97;PtStartY=-314;PtEndX=291;PtEndY=-314;]
+4. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : SQL select r.status AS resStatus, t.status AS tripStatus FROM reservation r JOIN trip t ON r.trip_id = t.id WHERE r.id = :resId | Coords: [PtStartX=97;PtStartY=-398;PtEndX=291;PtEndY=-398;]
+5. [Synchronous, Call] PostgreSQL DB: core backend schema -> Core Booking module : return query results (reservationStatus, tripStatus) | Coords: [PtStartX=291;PtStartY=-474;PtEndX=97;PtEndY=-474;]
+6. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : ROLLBACK TRANSACTION | Coords: [PtStartX=97;PtStartY=-630;PtEndX=291;PtEndY=-630;]
+7. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : SQL update reservation status to CANCELLED, cancel_reason = 'TRIP_CANCELLED_DURING_PAYMENT' | Coords: [PtStartX=97;PtStartY=-768;PtEndX=291;PtEndY=-768;]
+8. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : COMMIT TRANSACTION | Coords: [PtStartX=97;PtStartY=-842;PtEndX=291;PtEndY=-842;]
+9. [Asynchronous, Call] PostgreSQL DB: core backend schema -> Kafka reservations topic : WAL CDC (Debezium): Publish ReservationUpdated event (status: CANCELLED, cancel_reason: TRIP_CANCELLED_DURING_PAYMENT) | Coords: [PtStartX=301;PtStartY=-913;PtEndX=667;PtEndY=-913;]
+10. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : SQL update reservation status to CONFIRMED | Coords: [PtStartX=97;PtStartY=-1034;PtEndX=291;PtEndY=-1034;]
+11. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : COMMIT TRANSACTION | Coords: [PtStartX=97;PtStartY=-1118;PtEndX=291;PtEndY=-1118;]
+12. [Asynchronous, Call] PostgreSQL DB: core backend schema -> Kafka reservations topic : WAL CDC (Debezium): Publish ReservationUpdated event (status: CONFIRMED) | Coords: [PtStartX=301;PtStartY=-1191;PtEndX=667;PtEndY=-1191;]
+13. [Synchronous, Call] Core Booking module -> Kafka payments topic : Acknowledge & Commit offset | Coords: [PtStartX=97;PtStartY=-1334;PtEndX=477;PtEndY=-1334;]
