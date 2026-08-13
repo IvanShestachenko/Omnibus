@@ -1,0 +1,48 @@
+=== DIAGRAM NAME: Create Driver account ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Frontend (React) (Type: Sequence) | Position: [Left=291;Top=50;Right=383;Bottom=2328;]
+- User (SuperAdmin) (Type: Actor) | Position: [Left=126;Top=50;Right=216;Bottom=2328;]
+- Core caffeine cache, bannedUsers map (Type: Sequence) | Position: [Left=1396;Top=50;Right=1503;Bottom=2328;]
+- Core Spring security filter chain (Type: Sequence) | Position: [Left=694;Top=50;Right=782;Bottom=2328;]
+- PostgreSQL DB, core backend schema (Type: Sequence) | Position: [Left=1623;Top=50;Right=1713;Bottom=2328;]
+- API Gateway (Type: Sequence) | Position: [Left=470;Top=50;Right=559;Bottom=2328;]
+- Core Fleet Management module, FleetController (Type: Sequence) | Position: [Left=918;Top=50;Right=1044;Bottom=2328;]
+- Core Fleet Management module, FleetService (Type: Sequence) | Position: [Left=1166;Top=50;Right=1287;Bottom=2328;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+
+=== NOTES ===
+- Content: "IF requested email already exists in DB user table:   THEN   1. userRepository.existsByEmail(email) query returns true.   2. FleetServicethrows UserAlreadyExistsException.   3. DispatcherServlet maps UserAlreadyExistsException to 409 Conflict HTTP response via GlobalExceptionHandler.   4. API Gateway returns 409 Conflict HTTP response to Frontend.   5. Frontend displays error message 'Account with this email already exists'." | Attached To: [Message (SQL query response (exists = false))]
+- Content: "IF caller does not have ROLE_SUPER_ADMIN: THEN   1. Controller @PreAuthorize("hasRole('ROLE_SUPER_ADMIN')") check fails and throws AccessDeniedException.   2. DispatcherServlet maps AccessDeniedException to 403 Forbidden HTTP response via GlobalExceptionHandler.   3. API Gateway returns 403 Forbidden HTTP response to Frontend.  4. Frontend displays "Access Denied" error notification." | Attached To: [Message (hasRole('ROLE_SUPER_ADMIN') verification status)]
+- Content: "IF corporate email domain validation fails (email does not end with @driver.omnibus.com):  THEN  1. FleetService.isValidCorporateEmail("DRIVER", email) returns false.  2. FleetServicethrows InvalidCorporateEmailException.  3. DispatcherServlet maps InvalidCorporateEmailException to 400 Bad Request HTTP response via GlobalExceptionHandler.  4. API Gateway returns 400 Bad Request HTTP response to Frontend.  5. Frontend displays error message 'Email for DRIVER role must end with @driver.omnibus.com'." | Attached To: [Message (Corporate email validation status (Passed - ends with @driver.omnibus.com))]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] User (SuperAdmin) -> Frontend (React) : Clicks "Create Driver account"  | Coords: [PtStartX=176;PtStartY=-150;PtEndX=332;PtEndY=-150;]
+2. [Synchronous, Call] Frontend (React) -> User (SuperAdmin) : Renders Driver creation form  | Coords: [PtStartX=332;PtStartY=-221;PtEndX=176;PtEndY=-221;]
+3. [Synchronous, Call] User (SuperAdmin) -> Frontend (React) : Fills Driver form fields (email, password, firstName, lastName, phone, driverLicenseNumber, licenseExpiryDate) & clicks "Create Driver" | Coords: [PtStartX=176;PtStartY=-311;PtEndX=332;PtEndY=-311;]
+4. [Synchronous, Call] Frontend (React) -> Frontend (React) : Frontend validation() | Coords: [PtStartX=342;PtStartY=-364;PtEndX=347;PtEndY=-379;]
+5. [Synchronous, Call] Frontend (React) -> Frontend (React) : Frontend validation status  | Coords: [PtStartX=347;PtStartY=-433;PtEndX=342;PtEndY=-448;]
+6. [Synchronous, Call] Frontend (React) -> API Gateway : POST /api/fleet/drivers Headers: {"Authorization" : "Bearer"} Body: {email, password, firstName, lastName, phone, driverLicenseNumber, licenseExpiryDate} | Coords: [PtStartX=342;PtStartY=-519;PtEndX=509;PtEndY=-519;]
+7. [Synchronous, Call] API Gateway -> API Gateway : Verify JWT signature via public RSA key, apply rate limiting by IP, generate & assign trace_id | Coords: [PtStartX=519;PtStartY=-575;PtEndX=524;PtEndY=-590;]
+8. [Synchronous, Call] API Gateway -> Core Spring security filter chain : POST /api/fleet/drivers Headers: {Request-trace-id, Authorization: Bearer} Body: {email, password, firstName, lastName, phone, driverLicenseNumber, licenseExpiryDate} | Coords: [PtStartX=519;PtStartY=-677;PtEndX=733;PtEndY=-677;]
+9. [Synchronous, Call] Core Spring security filter chain -> Core Spring security filter chain : Validate token via public key  | Coords: [PtStartX=743;PtStartY=-722;PtEndX=748;PtEndY=-737;]
+10. [Synchronous, Call] Core Spring security filter chain -> Core Spring security filter chain : Token validation status | Coords: [PtStartX=748;PtStartY=-789;PtEndX=743;PtEndY=-804;]
+11. [Synchronous, Call] Core Spring security filter chain -> Core caffeine cache, bannedUsers map : Verify if user_id (Extracted from JWT payload to SecurityContext) is in BannedUsers Caffeine cache map | Coords: [PtStartX=743;PtStartY=-867;PtEndX=1444;PtEndY=-867;]
+12. [Synchronous, Call] Core caffeine cache, bannedUsers map -> Core Spring security filter chain : User ban verification status | Coords: [PtStartX=1444;PtStartY=-942;PtEndX=748;PtEndY=-942;]
+13. [Synchronous, Call] Core Spring security filter chain -> Core Spring security filter chain : Extract user authorities JWT payload to SecurityContext | Coords: [PtStartX=743;PtStartY=-1020;PtEndX=748;PtEndY=-1035;]
+14. [Synchronous, Call] Core Spring security filter chain -> Core Fleet Management module, FleetController : createDriver(dto CreateDriverRequest) | Coords: [PtStartX=743;PtStartY=-1108;PtEndX=976;PtEndY=-1108;]
+15. [Synchronous, Call] Core Fleet Management module, FleetController -> Core Fleet Management module, FleetController : Verify @PreAuthorize("hasRole('ROLE_SUPER_ADMIN')") via SecurityContext | Coords: [PtStartX=986;PtStartY=-1156;PtEndX=991;PtEndY=-1171;]
+16. [Synchronous, Call] Core Fleet Management module, FleetController -> Core Fleet Management module, FleetController : hasRole('ROLE_SUPER_ADMIN') verification status | Coords: [PtStartX=991;PtStartY=-1210;PtEndX=986;PtEndY=-1225;]
+17. [Synchronous, Call] Core Fleet Management module, FleetController -> Core Fleet Management module, FleetService : createDriver(dto CreateDriverRequest) | Coords: [PtStartX=986;PtStartY=-1302;PtEndX=1221;PtEndY=-1302;]
+18. [Synchronous, Call] Core Fleet Management module, FleetService -> Core Fleet Management module, FleetService : isValidCorporateEmail("DRIVER", request.getEmail()) | Coords: [PtStartX=1231;PtStartY=-1359;PtEndX=1236;PtEndY=-1374;]
+19. [Synchronous, Call] Core Fleet Management module, FleetService -> Core Fleet Management module, FleetService : Corporate email validation status (Passed - ends with @driver.omnibus.com) | Coords: [PtStartX=1236;PtStartY=-1427;PtEndX=1231;PtEndY=-1442;]
+20. [Synchronous, Call] Core Fleet Management module, FleetService -> PostgreSQL DB, core backend schema : SQL SELECT EXISTS(SELECT 1 FROM "user" WHERE email = :email) | Coords: [PtStartX=1231;PtStartY=-1519;PtEndX=1663;PtEndY=-1519;]
+21. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Fleet Management module, FleetService : SQL query response (exists = false) | Coords: [PtStartX=1663;PtStartY=-1573;PtEndX=1231;PtEndY=-1573;]
+22. [Synchronous, Call] Core Fleet Management module, FleetService -> PostgreSQL DB, core backend schema : BEGIN TRANSACTION; INSERT INTO "user" (email, password_hash, first_name, last_name, phone, role) VALUES (...); INSERT INTO driver (user_id, license_number, license_expiry, is_available) VALUES (...); COMMIT TRANSACTION; | Coords: [PtStartX=1231;PtStartY=-1711;PtEndX=1663;PtEndY=-1711;]
+23. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Fleet Management module, FleetService : SQL query response (Created Driver & User entity records) | Coords: [PtStartX=1663;PtStartY=-1776;PtEndX=1231;PtEndY=-1776;]
+24. [Synchronous, Call] Core Fleet Management module, FleetService -> Core Fleet Management module, FleetController : return DriverResponse dto | Coords: [PtStartX=1221;PtStartY=-1880;PtEndX=986;PtEndY=-1880;]
+25. [Synchronous, Call] Core Fleet Management module, FleetController -> Core Spring security filter chain : 201 Created {body: JSON DriverResponse dto} | Coords: [PtStartX=976;PtStartY=-1974;PtEndX=743;PtEndY=-1974;]
+26. [Synchronous, Call] Core Spring security filter chain -> API Gateway : 201 Created {body: JSON DriverResponse dto} | Coords: [PtStartX=733;PtStartY=-2064;PtEndX=519;PtEndY=-2064;]
+27. [Synchronous, Call] API Gateway -> Frontend (React) : 201 Created {body: JSON DriverResponse dto} | Coords: [PtStartX=509;PtStartY=-2145;PtEndX=342;PtEndY=-2145;]
+28. [Synchronous, Call] Frontend (React) -> User (SuperAdmin) : Renders created Driver account details view (displays ID, email, license number, license expiry, and creation timestamp) | Coords: [PtStartX=332;PtStartY=-2234;PtEndX=176;PtEndY=-2234;]
