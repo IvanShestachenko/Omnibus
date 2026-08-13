@@ -6,7 +6,7 @@ WHERE currency IS DISTINCT FROM 'EUR';
 
 ALTER TABLE reservation
     ALTER COLUMN currency SET DEFAULT 'EUR';
-ALTER TABLE reservation
-    DROP CONSTRAINT IF EXISTS chk_reservation_currency;
-ALTER TABLE reservation
-    ADD CONSTRAINT chk_reservation_currency CHECK (currency = 'EUR');
+
+-- Keep this migration in the expand phase: an old pod can still explicitly write
+-- CZK while a rolling deployment replaces it. The EUR-only constraint belongs in
+-- a later contract migration, after every running pod uses the new base currency.

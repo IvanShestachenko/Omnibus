@@ -97,7 +97,7 @@ public class PaymentService {
         payment.setReservationId(reservation.getId());
         payment.setUserId(reservation.getUser().getId());
         payment.setAmount(reservation.getTotalAmount());
-        payment.setCurrency(reservation.getCurrency());
+        payment.setCurrency(Reservation.BASE_CURRENCY);
         payment.setStatus(PaymentStatus.COMPLETED);
         payment.setTransactionId(transactionId);
         payment.setPaidAt(now);
