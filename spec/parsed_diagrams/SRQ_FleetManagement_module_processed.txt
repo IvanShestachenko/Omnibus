@@ -1,0 +1,14 @@
+=== DIAGRAM NAME: FleetManagement module SRQ ===
+
+=== REQUIREMENTS ===
+- [Functional] "GET /api/fleet/employees/drivers/{driverId}/trips" | Description: Authorization: Admin, SuperAdmin  Fetches all assigned trips for the specified driver by driverId in the fleet management panel, returning List&lt;DriverTripResponse&gt; DTOs.
+- [Functional] "POST /api/fleet/admins" | Description: Authorization: SuperAdmin Provisions a new Admin corporate account
+- [Functional] "POST /api/fleet/drivers" | Description: Authorization: SuperAdmin Provisions a new Driver corporate account
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Fleet Management Module"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "POST /api/fleet/drivers" -> Target: "Fleet Management Module"
+- Type: [Realisation] | Source: "GET /api/fleet/employees/drivers/{driverId}/trips" -> Target: "Fleet Management Module"
+- Type: [Realisation] | Source: "POST /api/fleet/admins" -> Target: "Fleet Management Module"

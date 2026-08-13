@@ -1,0 +1,12 @@
+=== DIAGRAM NAME: Cache&Invalidation module SRQ ===
+
+=== REQUIREMENTS ===
+- [Functional] "Interface for Caffeine In-Memory Cache Maps & Scheduled Refresh Job" | Description: Infrastructure: Local Caffeine In-Memory Maps &amp; Scheduled Refresh Job  - Cache Maps:     1. terminals (Map&lt;Long, TerminalCacheDto&gt;)   2. routeStops.byTerminalId (forward index for main search query filtering)   3. routeStops.byRouteId (inverted index for trip details)   4. trips.byTripId (forward index for direct trip lookup)   5. trips.byRouteId (inverted index for search candidate trips)   6. bannedUsers (Map&lt;Long, Boolean&gt; for security filter checks)  (Paired indexes hold shared DTO references to eliminate memory duplication)  - 12-Hour Scheduled Job: A single method seamlessly reloads all 4 static/schedule maps every 12 hours (protecting against invalidation glitches and cache stampede).  - Сore Container Lifecycle: Initial cache warmup completion is required on startup before accepting HTTP traffic (gated by readiness probe).
+- [Functional] "Kafka event consumer: cache invalidation topic" | Description: Processing: single-record (non-batched)  On error: logs CRITICAL and commits offset, no DLT topic Consumed events:  - TerminalUpdated fat event - RouteStopUpdated fat event - TripUpdated fat event  - UserBannedStatusUpdated fat event
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Caffeine Cache & Invalidation Module"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "Kafka event consumer: cache invalidation topic" -> Target: "Caffeine Cache & Invalidation Module"
+- Type: [Realisation] | Source: "Interface for Caffeine In-Memory Cache Maps & Scheduled Refresh Job" -> Target: "Caffeine Cache & Invalidation Module"

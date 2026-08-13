@@ -1,0 +1,14 @@
+=== DIAGRAM NAME: Payment service SRQ ===
+
+=== REQUIREMENTS ===
+- [Functional] "POST /api/payments" | Description: Authorization: Passenger  Initiates payment for a PENDING reservation.  Queries Core backend app via internal REST (GET api/booking/internal/reservations/{reservation_id}) to verify amount, currency, owner, status (PENDING), and trip status. Validates no active or completed payment exists for the reservation, generates a unique payment_token (used as Stripe Idempotency-Key), inserts payment record in PENDING status, creates Stripe PaymentIntent via external REST (POST /v1/payment_intents), and returns client_secret with payment_token.
+- [Functional] "POST /api/payments/confirm" | Description: Authorization: Passenger  Submits payment confirmation with payment_token. Fetches transaction ID from payments DB and queries Stripe API (GET /payment_intents/{transaction_id}) to verify payment status. Upon Stripe success, transitions payment status to COMPLETED (firing Debezium CDC PaymentUpdated event to confirm booking in Core). If two-factor authentication failed or card declined, sets FAILED status and returns 402 Payment Required.
+- [Functional] "Kafka event consumer: reservations topic" | Description: Processing: single-record (non-batched) On error: logs CRITICAL and commits offset, no DLT topic Consumed events:  - ReservationUpdated fat event (status: TIMED-OUT) - ReservationUpdated fat event (status: CANCELLED)
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Payment module"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "Kafka event consumer: reservations topic" -> Target: "Payment module"
+- Type: [Realisation] | Source: "POST /api/payments" -> Target: "Payment module"
+- Type: [Realisation] | Source: "POST /api/payments/confirm" -> Target: "Payment module"

@@ -1,0 +1,67 @@
+=== DIAGRAM NAME: UseCase v3 ===
+
+=== ELEMENTS (ACTORS, USE CASES, BOUNDARIES) ===
+- Type: [Actor] | Name: "Passenger" | Position: [Left=572;Top=762;Right=617;Bottom=852;]
+- Type: [Actor] | Name: "Guest" | Position: [Left=572;Top=187;Right=617;Bottom=277;]
+- Type: [UseCase] | Name: "Show reservation QR" | Position: [Left=746;Top=1071;Right=851;Bottom=1141;]
+- Type: [Boundary] | Name: "System" | Position: [Left=712;Top=63;Right=1056;Bottom=1496;]
+- Type: [UseCase] | Name: "View own reservations" | Position: [Left=746;Top=782;Right=851;Bottom=852;]
+- Type: [UseCase] | Name: "Log out" | Position: [Left=746;Top=302;Right=851;Bottom=372;]
+- Type: [UseCase] | Name: "Ban Passenger account" | Position: [Left=897;Top=1033;Right=1002;Bottom=1103;]
+- Type: [UseCase] | Name: "Manage terminals" | Position: [Left=897;Top=851;Right=1002;Bottom=921;]
+- Type: [UseCase] | Name: "Indicate trip delay" | Position: [Left=893;Top=408;Right=998;Bottom=478;]
+- Type: [UseCase] | Name: "Provide user support" | Position: [Left=897;Top=1313;Right=1002;Bottom=1383;]
+- Type: [Actor] | Name: "Driver" | Position: [Left=1177;Top=299;Right=1222;Bottom=389;]
+- Type: [UseCase] | Name: "Manage fleet" | Position: [Left=897;Top=1408;Right=1002;Bottom=1478;]
+- Type: [UseCase] | Name: "Book trip" | Position: [Left=750;Top=587;Right=855;Bottom=657;]
+- Type: [UseCase] | Name: "Start / finish boarding at a particular route stop" | Position: [Left=879;Top=656;Right=1017;Bottom=748;]
+- Type: [Actor] | Name: "User (logged-in)" | Position: [Left=572;Top=342;Right=617;Bottom=432;]
+- Type: [Actor] | Name: "Admin" | Position: [Left=1177;Top=1193;Right=1222;Bottom=1283;]
+- Type: [UseCase] | Name: "View reservation details" | Position: [Left=746;Top=875;Right=851;Bottom=945;]
+- Type: [UseCase] | Name: "Indicate trip start / completion" | Position: [Left=893;Top=316;Right=998;Bottom=386;]
+- Type: [UseCase] | Name: "Check-in passengers" | Position: [Left=893;Top=208;Right=998;Bottom=278;]
+- Type: [UseCase] | Name: "Manage drivers" | Position: [Left=898;Top=1123;Right=1003;Bottom=1193;]
+- Type: [UseCase] | Name: "Pay reservation" | Position: [Left=746;Top=690;Right=851;Bottom=760;]
+- Type: [UseCase] | Name: "Ban Driver / Admin account" | Position: [Left=897;Top=941;Right=1002;Bottom=1011;]
+- Type: [UseCase] | Name: "Manage trips" | Position: [Left=897;Top=1213;Right=1002;Bottom=1283;]
+- Type: [UseCase] | Name: "Indicate arrival / departure from a particular route stop" | Position: [Left=884;Top=501;Right=1013;Bottom=587;]
+- Type: [Actor] | Name: "SuperAdmin" | Position: [Left=1177;Top=831;Right=1222;Bottom=921;]
+- Type: [UseCase] | Name: "Register" | Position: [Left=750;Top=108;Right=855;Bottom=178;]
+- Type: [UseCase] | Name: "View assigned trips" | Position: [Left=893;Top=108;Right=998;Bottom=178;]
+- Type: [UseCase] | Name: "Manage routes" | Position: [Left=897;Top=766;Right=1002;Bottom=836;]
+- Type: [UseCase] | Name: "Cancel reservation" | Position: [Left=746;Top=971;Right=851;Bottom=1041;]
+- Type: [UseCase] | Name: "Search trips" | Position: [Left=746;Top=492;Right=851;Bottom=562;]
+- Type: [UseCase] | Name: "Log in" | Position: [Left=750;Top=207;Right=855;Bottom=277;]
+- Type: [UseCase] | Name: "Manage own profile" | Position: [Left=746;Top=395;Right=851;Bottom=465;]
+
+=== ARROWS (ASSOCIATIONS & GENERALIZATIONS) ===
+- Type: [Association] | Source: "Driver" -> Target: "Check-in passengers"
+- Type: [Association] | Source: "Driver" -> Target: "Indicate trip start / completion"
+- Type: [Association] | Source: "Driver" -> Target: "Indicate trip delay"
+- Type: [Association] | Source: "Driver" -> Target: "View assigned trips"
+- Type: [Association] | Source: "Driver" -> Target: "Indicate arrival / departure from a particular route stop"
+- Type: [Association] | Source: "User (logged-in)" -> Target: "Manage own profile"
+- Type: [UseCase] | Source: "Indicate arrival / departure from a particular route stop" -> Target: "Start / finish boarding at a particular route stop"
+- Type: [Association] | Source: "Passenger" -> Target: "Pay reservation"
+- Type: [Association] | Source: "SuperAdmin" -> Target: "Manage routes"
+- Type: [Association] | Source: "Passenger" -> Target: "Cancel reservation"
+- Type: [Association] | Source: "Guest" -> Target: "Register"
+- Type: [Association] | Source: "Passenger" -> Target: "View own reservations"
+- Type: [Association] | Source: "Passenger" -> Target: "Show reservation QR"
+- Type: [Association] | Source: "Passenger" -> Target: "Book trip"
+- Type: [Association] | Source: "Passenger" -> Target: "View reservation details"
+- Type: [Association] | Source: "Passenger" -> Target: "Search trips"
+- Type: [Association] | Source: "Admin" -> Target: "Ban Passenger account"
+- Type: [Association] | Source: "Admin" -> Target: "Manage trips"
+- Type: [Association] | Source: "Admin" -> Target: "Provide user support"
+- Type: [Association] | Source: "Admin" -> Target: "Manage fleet"
+- Type: [Association] | Source: "Admin" -> Target: "Manage drivers"
+- Type: [Association] | Source: "SuperAdmin" -> Target: "Manage terminals"
+- Type: [Association] | Source: "SuperAdmin" -> Target: "Ban Driver / Admin account"
+- Type: [Association] | Source: "Guest" -> Target: "Log in"
+- Type: [Association] | Source: "Guest" -> Target: "Search trips"
+- Type: [Association] | Source: "User (logged-in)" -> Target: "Log out"
+- Type: [Generalization] | Source: "Driver" -> Target: "User (logged-in)"
+- Type: [Generalization] | Source: "Passenger" -> Target: "User (logged-in)"
+- Type: [Generalization] | Source: "Admin" -> Target: "User (logged-in)"
+- Type: [Generalization] | Source: "SuperAdmin" -> Target: "Admin"

@@ -1,0 +1,16 @@
+=== DIAGRAM NAME: Terminal.UPDATED event --> Core (cache invalidation) ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Core Caffeine cache & invalidation module (Type: Sequence) | Position: [Left=307;Top=50;Right=421;Bottom=472;]
+- Core Caffeine cache, terminals map (Type: Sequence) | Position: [Left=524;Top=50;Right=613;Bottom=472;]
+- Kafka cache invalidation topic (Type: Sequence) | Position: [Left=115;Top=50;Right=205;Bottom=472;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+
+=== NOTES ===
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Core Caffeine cache & invalidation module -> Kafka cache invalidation topic : poll next single record | Coords: [PtStartX=359;PtStartY=-154;PtEndX=165;PtEndY=-154;]
+2. [Synchronous, Call] Kafka cache invalidation topic -> Core Caffeine cache & invalidation module : Consume Debezium CDC WAL event (table: 'terminal', operation: 'c/u/d', payload: row snapshot | Coords: [PtStartX=165;PtStartY=-239;PtEndX=359;PtEndY=-239;]
+3. [Synchronous, Call] Core Caffeine cache & invalidation module -> Core Caffeine cache, terminals map : Create key-value entry / Update flat terminal DTO / Delete key from terminals map by terminalId | Coords: [PtStartX=369;PtStartY=-322;PtEndX=563;PtEndY=-322;]
+4. [Synchronous, Call] Core Caffeine cache & invalidation module -> Kafka cache invalidation topic : Acknowledge & Commit offset | Coords: [PtStartX=359;PtStartY=-405;PtEndX=165;PtEndY=-405;]

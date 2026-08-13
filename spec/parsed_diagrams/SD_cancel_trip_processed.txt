@@ -1,0 +1,52 @@
+=== DIAGRAM NAME: Cancel trip ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Core caffeine cache, bannedUsers map (Type: Sequence) | Position: [Left=807;Top=50;Right=937;Bottom=3380;]
+- PostgreSQL, core backend schema (Type: Sequence) | Position: [Left=1023;Top=50;Right=1112;Bottom=3380;]
+- User (Admin) (Type: Actor) | Position: [Left=58;Top=50;Right=148;Bottom=3380;]
+- Core Trip Execution Module (Type: Sequence) | Position: [Left=611;Top=50;Right=701;Bottom=3380;]
+- API Gateway (Type: Sequence) | Position: [Left=415;Top=50;Right=504;Bottom=3380;]
+- Frontend (React) (Type: Sequence) | Position: [Left=225;Top=50;Right=316;Bottom=3380;]
+- Kafka cache invalidation topic (Type: Sequence) | Position: [Left=1221;Top=50;Right=1308;Bottom=3380;]
+- Kafka trips topic (Type: Sequence) | Position: [Left=1410;Top=50;Right=1525;Bottom=3380;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: Trip status == SCHEDULED OR Trip status != SCHEDULED OR Trip with trip_id does not exist in DB) | Position: [Left=46;Top=1641;Right=1570;Bottom=3102;]
+- Frame (Conditions: User has Admin role AND user is not banned OR User does not have Admin role OR user is banned) | Position: [Left=13;Top=1069;Right=1619;Bottom=3164;]
+
+=== NOTES ===
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] User (Admin) -> Frontend (React) : Presses "Cancel Trip" button in admin panel | Coords: [PtStartX=108;PtStartY=-159;PtEndX=265;PtEndY=-159;]
+2. [Synchronous, Call] Frontend (React) -> User (Admin) : Cancel confirmation modal dialog | Coords: [PtStartX=265;PtStartY=-238;PtEndX=108;PtEndY=-238;]
+3. [Synchronous, Call] User (Admin) -> Frontend (React) : Presses "Confirm" | Coords: [PtStartX=108;PtStartY=-328;PtEndX=265;PtEndY=-328;]
+4. [Synchronous, Call] Frontend (React) -> API Gateway : POST /api/trip-execution/trips/{trip_id}/cancel {"Authorization": "Bearer <JWT>"} | Coords: [PtStartX=275;PtStartY=-392;PtEndX=454;PtEndY=-392;]
+5. [Synchronous, Call] API Gateway -> API Gateway : Verify JWT signature via public RSA key, apply rate limiting by IP, generate & assign trace_id | Coords: [PtStartX=464;PtStartY=-439;PtEndX=469;PtEndY=-454;]
+6. [Synchronous, Call] API Gateway -> Core Trip Execution Module : POST /api/trip-execution/trips/{trip_id}/cancel {"Authorization": "Bearer <JWT>", "X-Trace-Id": "<trace_id>"} | Coords: [PtStartX=464;PtStartY=-555;PtEndX=651;PtEndY=-555;]
+7. [Synchronous, Call] Core Trip Execution Module -> Core Trip Execution Module : Spring Security Filter Chain validates JWT token signature and expiry via public RSA key | Coords: [PtStartX=661;PtStartY=-620;PtEndX=666;PtEndY=-635;]
+8. [Synchronous, Call] Core Trip Execution Module -> Core Trip Execution Module : Token validation status | Coords: [PtStartX=666;PtStartY=-676;PtEndX=661;PtEndY=-691;]
+9. [Synchronous, Call] Core Trip Execution Module -> Core caffeine cache, bannedUsers map : Spring Security Filter Chain verifies if the user_id (Extracted from JWT payload to SecurityContext) is in BannedUsers Caffeine cache map | Coords: [PtStartX=661;PtStartY=-794;PtEndX=867;PtEndY=-794;]
+10. [Synchronous, Call] Core caffeine cache, bannedUsers map -> Core Trip Execution Module : User ban verification status | Coords: [PtStartX=867;PtStartY=-863;PtEndX=661;PtEndY=-863;]
+11. [Synchronous, Call] Core Trip Execution Module -> Core Trip Execution Module : Validate user role (Extracted from JWT payload to SecurityContext) | Coords: [PtStartX=661;PtStartY=-944;PtEndX=666;PtEndY=-959;]
+12. [Synchronous, Call] Core Trip Execution Module -> Core Trip Execution Module : User role validation status | Coords: [PtStartX=666;PtStartY=-1001;PtEndX=661;PtEndY=-1016;]
+13. [Synchronous, Call] Core Trip Execution Module -> API Gateway : 403 Forbidden (message: access denied) | Coords: [PtStartX=651;PtStartY=-1123;PtEndX=464;PtEndY=-1123;]
+14. [Synchronous, Call] API Gateway -> Frontend (React) : 403 Forbidden (message: access denied) | Coords: [PtStartX=454;PtStartY=-1204;PtEndX=275;PtEndY=-1204;]
+15. [Synchronous, Call] Frontend (React) -> User (Admin) : Hide loader, display error modal dialogue "Access denied" with mandatory redirect to logout | Coords: [PtStartX=265;PtStartY=-1291;PtEndX=108;PtEndY=-1291;]
+16. [Synchronous, Call] Core Trip Execution Module -> PostgreSQL, core backend schema : BEGIN TRANSACTION  | Coords: [PtStartX=661;PtStartY=-1416;PtEndX=1062;PtEndY=-1416;]
+17. [Synchronous, Call] Core Trip Execution Module -> PostgreSQL, core backend schema : SQL select trip record by trip_id FOR UPDATE | Coords: [PtStartX=661;PtStartY=-1493;PtEndX=1062;PtEndY=-1493;]
+18. [Synchronous, Call] PostgreSQL, core backend schema -> Core Trip Execution Module : SQL query response | Coords: [PtStartX=1062;PtStartY=-1562;PtEndX=661;PtEndY=-1562;]
+19. [Synchronous, Call] Core Trip Execution Module -> PostgreSQL, core backend schema : ROLLBACK TRANSACTION | Coords: [PtStartX=661;PtStartY=-1686;PtEndX=1062;PtEndY=-1686;]
+20. [Synchronous, Call] Core Trip Execution Module -> API Gateway : 404 Not Found (message: trip not found) | Coords: [PtStartX=651;PtStartY=-1787;PtEndX=464;PtEndY=-1787;]
+21. [Synchronous, Call] API Gateway -> Frontend (React) : 404 Not Found (message: trip not found) | Coords: [PtStartX=454;PtStartY=-1843;PtEndX=275;PtEndY=-1843;]
+22. [Synchronous, Call] Frontend (React) -> User (Admin) : Hide loader, display error modal dialogue "Trip not found" | Coords: [PtStartX=265;PtStartY=-1935;PtEndX=108;PtEndY=-1935;]
+23. [Synchronous, Call] Core Trip Execution Module -> PostgreSQL, core backend schema : ROLLBACK TRANSACTION | Coords: [PtStartX=661;PtStartY=-2071;PtEndX=1062;PtEndY=-2071;]
+24. [Synchronous, Call] Core Trip Execution Module -> API Gateway : 400 Bad Request (<trip_status>) | Coords: [PtStartX=651;PtStartY=-2158;PtEndX=464;PtEndY=-2158;]
+25. [Synchronous, Call] API Gateway -> Frontend (React) : 400 Bad Request (<trip_status>) | Coords: [PtStartX=454;PtStartY=-2264;PtEndX=275;PtEndY=-2264;]
+26. [Synchronous, Call] Frontend (React) -> User (Admin) : Hide loader, display error modal dialogue "Action available: Current trip status is <raw trip status from the response>" | Coords: [PtStartX=265;PtStartY=-2358;PtEndX=108;PtEndY=-2358;]
+27. [Synchronous, Call] Core Trip Execution Module -> PostgreSQL, core backend schema : SQL update trips status to CANCELLED  | Coords: [PtStartX=661;PtStartY=-2505;PtEndX=1062;PtEndY=-2505;]
+28. [Synchronous, Call] Core Trip Execution Module -> PostgreSQL, core backend schema : COMMIT TRANSACTION | Coords: [PtStartX=661;PtStartY=-2594;PtEndX=1062;PtEndY=-2594;]
+29. [Asynchronous, Call] PostgreSQL, core backend schema -> Kafka cache invalidation topic : WAL CDC (Debezium): Publish TripUpdated fat event (status: CANCELLED) | Coords: [PtStartX=1072;PtStartY=-2668;PtEndX=1259;PtEndY=-2668;]
+30. [Asynchronous, Call] PostgreSQL, core backend schema -> Kafka trips topic : WAL CDC (Debezium): Publish TripUpdated fat event (status: CANCELLED) | Coords: [PtStartX=1072;PtStartY=-2749;PtEndX=1462;PtEndY=-2749;]
+31. [Synchronous, Call] Core Trip Execution Module -> API Gateway : 200 OK (message: trip cancelled successfully) | Coords: [PtStartX=651;PtStartY=-2831;PtEndX=464;PtEndY=-2831;]
+32. [Synchronous, Call] API Gateway -> Frontend (React) : 200 OK (message: trip cancelled successfully) | Coords: [PtStartX=454;PtStartY=-2926;PtEndX=275;PtEndY=-2926;]
+33. [Synchronous, Call] Frontend (React) -> User (Admin) : Stop loader, render success checkmark, redirect to /admin/trips | Coords: [PtStartX=265;PtStartY=-3029;PtEndX=108;PtEndY=-3029;]

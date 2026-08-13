@@ -1,0 +1,37 @@
+=== DIAGRAM NAME: Register passenger account ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- PostgreSQL DB, core backend schema (Type: Sequence) | Position: [Left=766;Top=50;Right=869;Bottom=2062;]
+- Core Authentification & Identity Module (Type: Sequence) | Position: [Left=564;Top=50;Right=675;Bottom=2062;]
+- API Gateway (Type: Sequence) | Position: [Left=389;Top=50;Right=481;Bottom=2062;]
+- User (Guest) (Type: Actor) | Position: [Left=44;Top=50;Right=134;Bottom=2062;]
+- Frontend (React) (Type: Sequence) | Position: [Left=211;Top=50;Right=301;Bottom=2062;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+
+=== NOTES ===
+- Content: "IF in-memory backend validation of the request fails (blank field / wrong format):  THEN  1. Core Authentification &amp; Identity Module throws MethodArgumentNotValidException.  2. DispatcherServlet maps it to 400 Bad Request http response via GlobalExceptionHandler.  3. API Gateway returns 400 Bad Request to frontend.  4. Frontend re-displays registration page with pre-filled fields and validation errors next to corresponding form fields." | Attached To: [Message (In-memory backend validation status)]
+- Content: "IF user with requested email already exists in DB:  THEN  1. Core Authentification &amp; Identity Module throws UserAlreadyExistsException.  2. DispatcherServlet maps it to 409 Conflict http response via GlobalExceptionHandler.  3. API Gateway returns 409 Conflict to frontend.  4. Frontend displays error notification next to email field: 'Account with this email already exists' with a quick-action link to switch to Login form with pre-filled email." | Attached To: [Message (SQL query response)]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] User (Guest) -> Frontend (React) : Fills passenger registration form (first name, last name, email, password, repeat password, optional: phone, country, avatar), presses "Create Account" button | Coords: [PtStartX=94;PtStartY=-185;PtEndX=251;PtEndY=-185;]
+2. [Synchronous, Call] Frontend (React) -> Frontend (React) : Frontend validation (check required fields & password matching) | Coords: [PtStartX=261;PtStartY=-257;PtEndX=266;PtEndY=-272;]
+3. [Synchronous, Call] Frontend (React) -> Frontend (React) : Frontend validation status | Coords: [PtStartX=266;PtStartY=-322;PtEndX=261;PtEndY=-337;]
+4. [Synchronous, Call] Frontend (React) -> API Gateway : POST /api/auth/register Body: {registration form data} | Coords: [PtStartX=261;PtStartY=-421;PtEndX=430;PtEndY=-421;]
+5. [Synchronous, Call] API Gateway -> API Gateway : Apply rate limiting & inject request trace id | Coords: [PtStartX=440;PtStartY=-483;PtEndX=445;PtEndY=-498;]
+6. [Synchronous, Call] API Gateway -> Core Authentification & Identity Module : POST /api/auth/register Body: {registration form data} Headers: {"X-Trace-Id": "<trace_id>"} | Coords: [PtStartX=440;PtStartY=-597;PtEndX=614;PtEndY=-597;]
+7. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : In-memory backend validation of the request | Coords: [PtStartX=624;PtStartY=-666;PtEndX=629;PtEndY=-681;]
+8. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : In-memory backend validation status | Coords: [PtStartX=629;PtStartY=-730;PtEndX=624;PtEndY=-745;]
+9. [Synchronous, Call] Core Authentification & Identity Module -> PostgreSQL DB, core backend schema : SQL SELECT EXISTS(SELECT 1 FROM "user" WHERE email = :email) | Coords: [PtStartX=624;PtStartY=-924;PtEndX=812;PtEndY=-924;]
+10. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Authentification & Identity Module : SQL query response | Coords: [PtStartX=812;PtStartY=-982;PtEndX=624;PtEndY=-982;]
+11. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Hash password via BCrypt.hashpw() | Coords: [PtStartX=624;PtStartY=-1106;PtEndX=629;PtEndY=-1121;]
+12. [Synchronous, Call] Core Authentification & Identity Module -> PostgreSQL DB, core backend schema : SQL INSERT INTO "user" (first_name, last_name, email, phone, country, avatar_data, password_hash) | Coords: [PtStartX=624;PtStartY=-1212;PtEndX=812;PtEndY=-1212;]
+13. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Authentification & Identity Module : SQL query response (created base user record with id) | Coords: [PtStartX=812;PtStartY=-1285;PtEndX=624;PtEndY=-1285;]
+14. [Synchronous, Call] Core Authentification & Identity Module -> PostgreSQL DB, core backend schema : SQL INSERT INTO passenger (id, preferred_currency) | Coords: [PtStartX=624;PtStartY=-1366;PtEndX=812;PtEndY=-1366;]
+15. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Authentification & Identity Module : SQL query response (created passenger record) | Coords: [PtStartX=812;PtStartY=-1427;PtEndX=624;PtEndY=-1427;]
+16. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : user.getRoleName() (Polymorphic getter call to extract role name) | Coords: [PtStartX=624;PtStartY=-1550;PtEndX=629;PtEndY=-1565;]
+17. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Generate JWT token (payload: userId, role: PASSENGER) | Coords: [PtStartX=624;PtStartY=-1628;PtEndX=629;PtEndY=-1643;]
+18. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Sign JWT token via RSA Private Key | Coords: [PtStartX=624;PtStartY=-1710;PtEndX=629;PtEndY=-1725;]
+19. [Synchronous, Call] Core Authentification & Identity Module -> API Gateway : 201 Created {"accessToken": "<JWT>"} | Coords: [PtStartX=614;PtStartY=-1791;PtEndX=440;PtEndY=-1791;]
+20. [Synchronous, Call] API Gateway -> Frontend (React) : 201 Created {"accessToken": "<JWT>"} | Coords: [PtStartX=430;PtStartY=-1875;PtEndX=261;PtEndY=-1875;]
+21. [Synchronous, Call] Frontend (React) -> User (Guest) : Store JWT in LocalStorage, update AuthContext, stop loader, redirect to original page | Coords: [PtStartX=251;PtStartY=-1970;PtEndX=94;PtEndY=-1970;]

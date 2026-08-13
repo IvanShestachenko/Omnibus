@@ -1,0 +1,41 @@
+=== DIAGRAM NAME: Driver get assigned active trips ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- User (Driver) (Type: Actor) | Position: [Left=72;Top=50;Right=162;Bottom=2283;]
+- Core Trip Execution module, TripExecutionService (Type: Sequence) | Position: [Left=1020;Top=50;Right=1150;Bottom=2283;]
+- Core Trip Execution module, TripExecutionController (Type: Sequence) | Position: [Left=814;Top=50;Right=946;Bottom=2283;]
+- Core caffeine cache, bannedUsers map (Type: Sequence) | Position: [Left=1247;Top=50;Right=1355;Bottom=2283;]
+- PostgreSQL DB, core backend schema (Type: Sequence) | Position: [Left=1467;Top=50;Right=1557;Bottom=2283;]
+- Driver app UI (Type: Sequence) | Position: [Left=233;Top=50;Right=340;Bottom=2283;]
+- Spring security filter chain (Type: Sequence) | Position: [Left=626;Top=50;Right=716;Bottom=2283;]
+- API Gateway (Type: Sequence) | Position: [Left=423;Top=50;Right=512;Bottom=2283;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+
+=== NOTES ===
+- Content: "IF user account user_id is found in BannedUsers Caffeine cache map:   THEN   1. Spring Security filter chain throws LockedException.   2. CustomAuthenticationEntryPoint writes 403 Forbidden directly to HttpServletResponse.   3. API Gateway returns 403 Forbidden to Frontend.   4. Frontend displays 'Access denied' and redirects to login." | Attached To: [Message (User ban verification status (Clean / Not Banned))]
+- Content: "IF request caller does not have ROLE_DRIVER:   THEN   1. TripExecutionController @PreAuthorize check fails and throws AccessDeniedException.   2. DispatcherServlet maps AccessDeniedException to 403 Forbidden HTTP response via GlobalExceptionHandler.   3. API Gateway returns 403 Forbidden HTTP response to Frontend.   4. Frontend displays 'Access Denied' message." | Attached To: [Message (hasAnyRole verification status )]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] User (Driver) -> Driver app UI : Driver: opens "My trips " in driver app | Coords: [PtStartX=122;PtStartY=-180;PtEndX=281;PtEndY=-180;]
+2. [Synchronous, Call] Driver app UI -> API Gateway : GET /api/trip-execution/trips Headers: {"Authorization": "Bearer <JWT>"} | Coords: [PtStartX=291;PtStartY=-245;PtEndX=462;PtEndY=-245;]
+3. [Synchronous, Call] API Gateway -> API Gateway : Verify JWT signature via public RSA key, apply rate limiting by IP, generate & assign trace_id | Coords: [PtStartX=472;PtStartY=-297;PtEndX=477;PtEndY=-312;]
+4. [Synchronous, Call] API Gateway -> Spring security filter chain : GET /api/trip-execution/trips Headers: {Request-trace-id, "Authorization": "Bearer <JWT>"} | Coords: [PtStartX=472;PtStartY=-407;PtEndX=666;PtEndY=-407;]
+5. [Synchronous, Call] Spring security filter chain -> Spring security filter chain : Validate token via public RSA key  | Coords: [PtStartX=676;PtStartY=-456;PtEndX=681;PtEndY=-471;]
+6. [Synchronous, Call] Spring security filter chain -> Spring security filter chain : Token validation status  | Coords: [PtStartX=681;PtStartY=-514;PtEndX=676;PtEndY=-529;]
+7. [Synchronous, Call] Spring security filter chain -> Spring security filter chain : Extract user id and user authorities from JWT payload to SecurityContext | Coords: [PtStartX=676;PtStartY=-597;PtEndX=681;PtEndY=-612;]
+8. [Synchronous, Call] Spring security filter chain -> Core caffeine cache, bannedUsers map : Verify if user_id (Extracted from JWT payload to SecurityContext) is in BannedUsers Caffeine cache map | Coords: [PtStartX=676;PtStartY=-692;PtEndX=1296;PtEndY=-692;]
+9. [Synchronous, Call] Core caffeine cache, bannedUsers map -> Spring security filter chain : User ban verification status (Clean / Not Banned) | Coords: [PtStartX=1296;PtStartY=-757;PtEndX=676;PtEndY=-757;]
+10. [Synchronous, Call] Spring security filter chain -> Core Trip Execution module, TripExecutionController : getActiveAssignedTrips | Coords: [PtStartX=676;PtStartY=-844;PtEndX=875;PtEndY=-844;]
+11. [Synchronous, Call] Core Trip Execution module, TripExecutionController -> Core Trip Execution module, TripExecutionController : Verify @PreAuthorize("hasAnyRole('ROLE_DRIVER') via SecurityContext | Coords: [PtStartX=885;PtStartY=-882;PtEndX=890;PtEndY=-897;]
+12. [Synchronous, Call] Core Trip Execution module, TripExecutionController -> Core Trip Execution module, TripExecutionController : hasAnyRole verification status  | Coords: [PtStartX=890;PtStartY=-937;PtEndX=885;PtEndY=-952;]
+13. [Synchronous, Call] Core Trip Execution module, TripExecutionController -> Core Trip Execution module, TripExecutionController : Long driverId = securityUtils.getCurrentUserId() | Coords: [PtStartX=885;PtStartY=-1024;PtEndX=890;PtEndY=-1039;]
+14. [Synchronous, Call] Core Trip Execution module, TripExecutionController -> Core Trip Execution module, TripExecutionService : getActiveDriverTrips(driverId: Long) | Coords: [PtStartX=885;PtStartY=-1123;PtEndX=1080;PtEndY=-1123;]
+15. [Synchronous, Call] Core Trip Execution module, TripExecutionService -> PostgreSQL DB, core backend schema : SQL SELECT DISTINCT t FROM Trip t JOIN FETCH t.route r JOIN FETCH r.routeStops rs WHERE t.driver.id = :driverId AND t.status IN ('SCHEDULED', 'IN_PROGRESS') ORDER BY t.departureTime ASC | Coords: [PtStartX=1090;PtStartY=-1191;PtEndX=1507;PtEndY=-1191;]
+16. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Trip Execution module, TripExecutionService : SQL query response (List<Trip> entity graph with fetched Routes & RouteStops) | Coords: [PtStartX=1507;PtStartY=-1240;PtEndX=1090;PtEndY=-1240;]
+17. [Synchronous, Call] Core Trip Execution module, TripExecutionService -> Core Trip Execution module, TripExecutionService : Map Trip entity graph list to List<DriverTripResponse> DTOs | Coords: [PtStartX=1090;PtStartY=-1304;PtEndX=1095;PtEndY=-1319;]
+18. [Synchronous, Call] Core Trip Execution module, TripExecutionService -> Core Trip Execution module, TripExecutionController : return List<DriverTripResponse> DTOs | Coords: [PtStartX=1080;PtStartY=-1382;PtEndX=885;PtEndY=-1382;]
+19. [Synchronous, Call] Core Trip Execution module, TripExecutionController -> Spring security filter chain : 200 OK {body: JSON List<DriverTripResponse>} | Coords: [PtStartX=875;PtStartY=-1469;PtEndX=676;PtEndY=-1469;]
+20. [Synchronous, Call] Spring security filter chain -> API Gateway : 200 OK {body: JSON List<DriverTripResponse>} | Coords: [PtStartX=666;PtStartY=-1533;PtEndX=472;PtEndY=-1533;]
+21. [Synchronous, Call] API Gateway -> Driver app UI : 200 OK {body: JSON List<DriverTripResponse>} | Coords: [PtStartX=462;PtStartY=-1616;PtEndX=291;PtEndY=-1616;]
+22. [Synchronous, Call] Driver app UI -> User (Driver) : Renders SCEDULED and IN_PROGRESS trips of the curernt driver with action buttons and pre-saved details including RouteStops | Coords: [PtStartX=281;PtStartY=-1681;PtEndX=122;PtEndY=-1681;]

@@ -1,0 +1,28 @@
+=== DIAGRAM NAME: Schedule & Execute Reservation Timeout ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Core Booking module: Reservation Timeout Scheduler (Type: Sequence) | Position: [Left=79;Top=50;Right=209;Bottom=1215;]
+- Core Booking module: ReservationService (Type: Sequence) | Position: [Left=473;Top=50;Right=581;Bottom=1215;]
+- Redis reservation timeout tasks queue (Type: Sequence) | Position: [Left=292;Top=50;Right=415;Bottom=1215;]
+- Kafka reservations topic (Type: Sequence) | Position: [Left=858;Top=50;Right=950;Bottom=1215;]
+- PostgreSQL DB: core backend schema (Type: Sequence) | Position: [Left=663;Top=50;Right=754;Bottom=1215;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: Reservation status == PENDING OR Reservation status != PENDING) | Position: [Left=368;Top=749;Right=999;Bottom=1155;]
+
+=== NOTES ===
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Core Booking module: Reservation Timeout Scheduler -> Redis reservation timeout tasks queue : ZADD redisson_delay_queue_timeout <expiry_timestamp> <reservation_id> (Save reservation timeout task) | Coords: [PtStartX=149;PtStartY=-170;PtEndX=348;PtEndY=-170;]
+2. [Synchronous, Call] Redis reservation timeout tasks queue -> Core Booking module: Reservation Timeout Scheduler : PUBLISH redisson_delay_queue_channel <timestamp> (Pub/Sub notification to all instances) | Coords: [PtStartX=348;PtStartY=-236;PtEndX=149;PtEndY=-236;]
+3. [Synchronous, Call] Core Booking module: Reservation Timeout Scheduler -> Core Booking module: Reservation Timeout Scheduler : Non-blocking (Netty) wait until timer expires [Wait 10 minutes] | Coords: [PtStartX=149;PtStartY=-296;PtEndX=154;PtEndY=-311;]
+4. [Synchronous, Call] Core Booking module: Reservation Timeout Scheduler -> Redis reservation timeout tasks queue : EVAL Lua script (pop task from queue) | Coords: [PtStartX=149;PtStartY=-379;PtEndX=348;PtEndY=-379;]
+5. [Synchronous, Call] Redis reservation timeout tasks queue -> Core Booking module: Reservation Timeout Scheduler : Return reservation_id () | Coords: [PtStartX=348;PtStartY=-438;PtEndX=149;PtEndY=-438;]
+6. [Synchronous, Call] Core Booking module: Reservation Timeout Scheduler -> Core Booking module: ReservationService : expireReservationIfNotConfirmed(reservationId) | Coords: [PtStartX=149;PtStartY=-498;PtEndX=522;PtEndY=-498;]
+7. [Synchronous, Call] Core Booking module: ReservationService -> PostgreSQL DB: core backend schema : BEGIN TRANSACTION | Coords: [PtStartX=532;PtStartY=-564;PtEndX=703;PtEndY=-564;]
+8. [Synchronous, Call] Core Booking module: ReservationService -> PostgreSQL DB: core backend schema : SQL select reservation status by id FOR UPDATE | Coords: [PtStartX=532;PtStartY=-627;PtEndX=703;PtEndY=-627;]
+9. [Synchronous, Call] PostgreSQL DB: core backend schema -> Core Booking module: ReservationService : Return reservation status () | Coords: [PtStartX=703;PtStartY=-694;PtEndX=532;PtEndY=-694;]
+10. [Synchronous, Call] Core Booking module: ReservationService -> PostgreSQL DB: core backend schema : ROLLBACK TRANSACTION | Coords: [PtStartX=532;PtStartY=-818;PtEndX=703;PtEndY=-818;]
+11. [Synchronous, Call] Core Booking module: ReservationService -> PostgreSQL DB: core backend schema : SQL update reservation status to TIMED_OUT | Coords: [PtStartX=532;PtStartY=-933;PtEndX=703;PtEndY=-933;]
+12. [Synchronous, Call] Core Booking module: ReservationService -> PostgreSQL DB: core backend schema : COMMIT TRANSACTION | Coords: [PtStartX=532;PtStartY=-1001;PtEndX=703;PtEndY=-1001;]
+13. [Asynchronous, Call] PostgreSQL DB: core backend schema -> Kafka reservations topic : WAL CDC (Debezium): Publish ReservationUpdated fat event (status: TIMED_OUT) | Coords: [PtStartX=713;PtStartY=-1070;PtEndX=899;PtEndY=-1070;]

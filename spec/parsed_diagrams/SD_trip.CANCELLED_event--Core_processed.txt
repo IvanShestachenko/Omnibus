@@ -1,0 +1,23 @@
+=== DIAGRAM NAME: Trip.CANCELLED event --> Core (cancel all reservations) ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- PostgreSQL DB, core backend schema (Type: Sequence) | Position: [Left=688;Top=50;Right=779;Bottom=740;]
+- Core Booking module, BookingService (Type: Sequence) | Position: [Left=469;Top=50;Right=581;Bottom=740;]
+- Kafka reservations topic (Type: Sequence) | Position: [Left=918;Top=50;Right=1008;Bottom=740;]
+- Core Booking module, TripEventsConsumer (Type: Sequence) | Position: [Left=241;Top=50;Right=386;Bottom=740;]
+- Kafka trips topic (Type: Sequence) | Position: [Left=70;Top=50;Right=160;Bottom=740;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+
+=== NOTES ===
+- Content: "The bulk SQL query cancels exclusively CONFIRMED reservations where no passengers have boarded (is_boarded == false), setting cancel_reason = TRIP_CANCELLED_CONFIRMED. PENDING reservations are intentionally left untouched during trip cancellation to prevent sending false refund emails for unpaid bookings. PENDING reservations are intercepted separately during payment creation (GET /api/internal/reservations/{id} checks trip status) and payment settlement (PaymentUpdated status: COMPLETED consumer handles in-flight payments)." | Attached To: [Message (SQL bulk UPDATE reservation SET status = 'CANCELLED', cancel_reason = 'TRIP_CANCELLED_CONFIRMED' WHERE trip_id = :tripId AND status = 'CONFIRMED' AND NOT EXISTS (passenger is_boarded = true))]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Core Booking module, TripEventsConsumer -> Kafka trips topic : poll next single record | Coords: [PtStartX=308;PtStartY=-153;PtEndX=120;PtEndY=-153;]
+2. [Synchronous, Call] Kafka trips topic -> Core Booking module, TripEventsConsumer : Consume TripUpdated fat event (status: CANCELLED) | Coords: [PtStartX=120;PtStartY=-229;PtEndX=308;PtEndY=-229;]
+3. [Synchronous, Call] Core Booking module, TripEventsConsumer -> Core Booking module, BookingService : cancelConfirmedReservationsByTripId(tripId) | Coords: [PtStartX=318;PtStartY=-296;PtEndX=520;PtEndY=-296;]
+4. [Synchronous, Call] Core Booking module, BookingService -> PostgreSQL DB, core backend schema : SQL bulk UPDATE reservation SET status = 'CANCELLED', cancel_reason = 'TRIP_CANCELLED_CONFIRMED' WHERE trip_id = :tripId AND status = 'CONFIRMED' AND NOT EXISTS (passenger is_boarded = true) | Coords: [PtStartX=530;PtStartY=-412;PtEndX=728;PtEndY=-412;]
+5. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Booking module, BookingService : SQL query response | Coords: [PtStartX=728;PtStartY=-502;PtEndX=530;PtEndY=-502;]
+6. [Synchronous, Call] Core Booking module, BookingService -> Core Booking module, TripEventsConsumer : return void | Coords: [PtStartX=520;PtStartY=-551;PtEndX=318;PtEndY=-551;]
+7. [Synchronous, Call] Core Booking module, TripEventsConsumer -> Kafka trips topic : Acknowledge & Commit offset | Coords: [PtStartX=308;PtStartY=-626;PtEndX=120;PtEndY=-626;]
+8. [Asynchronous, Call] PostgreSQL DB, core backend schema -> Kafka reservations topic : Debezium WAL CDC: Publish ReservationUpdated fat events (status: CANCELLED, cancel_reason: TRIP_CANCELLED_CONFIRMED) | Coords: [PtStartX=738;PtStartY=-661;PtEndX=958;PtEndY=-661;]

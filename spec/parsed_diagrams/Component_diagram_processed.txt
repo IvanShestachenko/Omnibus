@@ -1,0 +1,84 @@
+=== ELEMENTS (COMPONENTS & BOUNDARIES) ===
+Type: [Component] | Name: "ElasticSearch logs DB" | Position: [Left=961;Top=203;Right=1069;Bottom=255;]
+Type: [Component] | Name: "Browser local storage cache" | Position: [Left=255;Top=197;Right=365;Bottom=257;]
+Type: [Component] | Name: "Kafka - payments topic" | Position: [Left=698;Top=1437;Right=818;Bottom=1498;]
+Type: [Component] | Name: "Booking Module" | Position: [Left=318;Top=509;Right=428;Bottom=569;]
+Type: [Component] | Name: "Notification Worker" | Position: [Left=1141;Top=509;Right=1260;Bottom=668;]
+Type: [Component] | Name: "Trip Execution Module" | Position: [Left=510;Top=509;Right=620;Bottom=569;]
+Type: [Boundary] | Name: "Event bus / CDC layer" | Position: [Left=228;Top=1177;Right=1274;Bottom=1737;]
+Type: [Component] | Name: "SMTP mail server (Brevo)" | Position: [Left=1163;Top=980;Right=1255;Bottom=1040;]
+Type: [Boundary] | Name: "Data layer - PostgreSQL DB" | Position: [Left=228;Top=942;Right=983;Bottom=1152;]
+Type: [Boundary] | Name: "External System" | Position: [Left=1143;Top=942;Right=1275;Bottom=1152;]
+Type: [Component] | Name: "Kafka - reservations topic" | Position: [Left=1108;Top=1438;Right=1241;Bottom=1498;]
+Type: [Component] | Name: "Web application (React SPA)" | Position: [Left=540;Top=198;Right=670;Bottom=257;]
+Type: [Boundary] | Name: "Entry + Routing layer" | Position: [Left=226;Top=314;Right=1273;Bottom=431;]
+Type: [Boundary] | Name: "Frontend Layer" | Position: [Left=226;Top=182;Right=712;Bottom=272;]
+Type: [Boundary] | Name: "Modular Core Backend" | Position: [Left=227;Top=468;Right=952;Bottom=709;]
+Type: [Component] | Name: "Kafka - trips topic" | Position: [Left=505;Top=1437;Right=625;Bottom=1498;]
+Type: [Boundary] | Name: "Payment service" | Position: [Left=966;Top=468;Right=1113;Bottom=709;]
+Type: [Component] | Name: "Redis task queue" | Position: [Left=1006;Top=1039;Right=1117;Bottom=1137;]
+Type: [Component] | Name: "<<< Payment service schema >>>" | Position: [Left=753;Top=1015;Right=965;Bottom=1085;]
+Type: [Boundary] | Name: "Observability & Logging layer" | Position: [Left=747;Top=181;Right=1273;Bottom=270;]
+Type: [Boundary] | Name: "Redis storage" | Position: [Left=996;Top=942;Right=1127;Bottom=1152;]
+Type: [Component] | Name: "Auth & Identity Module" | Position: [Left=237;Top=608;Right=347;Bottom=668;]
+Type: [Component] | Name: "Debezium" | Position: [Left=285;Top=1396;Right=420;Bottom=1517;]
+Type: [Component] | Name: "Kibana UI" | Position: [Left=762;Top=202;Right=863;Bottom=254;]
+Type: [Component] | Name: "Caffeine Cache & Invalidation Module" | Position: [Left=791;Top=608;Right=901;Bottom=668;]
+Type: [Component] | Name: "Fluent Bit" | Position: [Left=1144;Top=203;Right=1233;Bottom=255;]
+Type: [Component] | Name: "Trip Search Module" | Position: [Left=686;Top=509;Right=796;Bottom=569;]
+Type: [Component] | Name: "<<< Core backend schema >>>" | Position: [Left=269;Top=1015;Right=732;Bottom=1084;]
+Type: [Component] | Name: "API Gateway" | Position: [Left=254;Top=342;Right=1225;Bottom=402;]
+Type: [Component] | Name: "Geography & Routing Module" | Position: [Left=436;Top=608;Right=546;Bottom=668;]
+Type: [Boundary] | Name: "Notification service" | Position: [Left=1127;Top=468;Right=1273;Bottom=709;]
+Type: [Component] | Name: "Payment module" | Position: [Left=983;Top=509;Right=1096;Bottom=668;]
+Type: [Component] | Name: "Fleet Management Module" | Position: [Left=576;Top=608;Right=686;Bottom=668;]
+Type: [Component] | Name: "Kafka - cache invalidation topic" | Position: [Left=900;Top=1438;Right=1023;Bottom=1498;]
+Type: [Component] | Name: "Payment Gateway (Stripe)" | Position: [Left=1165;Top=1083;Right=1254;Bottom=1143;]
+
+=== ARROWS (LINKS & DEPENDENCIES) ===
+Type: [Dependency] | Name: "publish fat CDC event (Trip status / delay change)" | Source: "Debezium" -> Target: "Kafka - trips topic"
+Type: [Dependency] | Name: "publish fat CDC event (cached record change)" | Source: "Debezium" -> Target: "Kafka - cache invalidation topic"
+Type: [Dependency] | Name: "read WAL" | Source: "Debezium" -> Target: "<<< Core backend schema >>>"
+Type: [Dependency] | Name: "publish fat CDC event (Reservation status change)" | Source: "Debezium" -> Target: "Kafka - reservations topic"
+Type: [Dependency] | Name: "read WAL" | Source: "Debezium" -> Target: "<<< Payment service schema >>>"
+Type: [Dependency] | Name: "publish fat CDC event (Payment status change)" | Source: "Debezium" -> Target: "Kafka - payments topic"
+Type: [Dependency] | Name: "ship logs" | Source: "Modular Core Backend" -> Target: "Fluent Bit"
+Type: [Dependency] | Name: "ship logs" | Source: "Notification service" -> Target: "Fluent Bit"
+Type: [Dependency] | Name: "push logs" | Source: "Fluent Bit" -> Target: "ElasticSearch logs DB"
+Type: [Dependency] | Name: "ship logs" | Source: "Entry + Routing layer" -> Target: "Fluent Bit"
+Type: [Dependency] | Name: "ship logs" | Source: "Payment service" -> Target: "Fluent Bit"
+Type: [Assembly] | Name: "query" | Source: "Kibana UI" -> Target: "ElasticSearch logs DB"
+Type: [Assembly] | Name: "TripSearch API" | Source: "API Gateway" -> Target: "Trip Search Module"
+Type: [Assembly] | Name: "JDBC API" | Source: "Trip Search Module" -> Target: "<<< Core backend schema >>>"
+Type: [Dependency] | Name: "read" | Source: "Trip Search Module" -> Target: "Caffeine Cache & Invalidation Module"
+Type: [Assembly] | Name: "JDBC API" | Source: "Payment module" -> Target: "<<< Payment service schema >>>"
+Type: [Assembly] | Name: "JDBC API" | Source: "Caffeine Cache & Invalidation Module" -> Target: "<<< Payment service schema >>>"
+Type: [Assembly] | Name: "Payment Gateway API" | Source: "Payment module" -> Target: "Payment Gateway (Stripe)"
+Type: [Realisation] | Name: "Unnamed" | Source: "Unknown (EAID_3BB342CD_7E9F_4e96_9585_D669FF48D7B0)" -> Target: "Auth & Identity Module"
+Type: [Realisation] | Name: "Unnamed" | Source: "Unknown (EAID_17D048B8_E9EE_479f_AA1A_1EC943724532)" -> Target: "Auth & Identity Module"
+Type: [Realisation] | Name: "Unnamed" | Source: "Unknown (EAID_0767765E_0D0D_4eba_AAB5_938DDADEAB51)" -> Target: "Auth & Identity Module"
+Type: [Assembly] | Name: "JDBC API" | Source: "Auth & Identity Module" -> Target: "<<< Core backend schema >>>"
+Type: [Realisation] | Name: "Unnamed" | Source: "Unknown (EAID_0CC3FF89_CDC9_462c_B16F_D42CCE8795BC)" -> Target: "Auth & Identity Module"
+Type: [Assembly] | Name: "Auth API" | Source: "API Gateway" -> Target: "Auth & Identity Module"
+Type: [Assembly] | Name: "JDBC API" | Source: "Trip Execution Module" -> Target: "<<< Core backend schema >>>"
+Type: [Assembly] | Name: "JDBC API" | Source: "Booking Module" -> Target: "<<< Core backend schema >>>"
+Type: [Assembly] | Name: "JDBC API" | Source: "Fleet Management Module" -> Target: "<<< Core backend schema >>>"
+Type: [Assembly] | Name: "JDBC API" | Source: "Geography & Routing Module" -> Target: "<<< Core backend schema >>>"
+Type: [Dependency] | Name: "consume fat CDC event (cached record change)" | Source: "Caffeine Cache & Invalidation Module" -> Target: "Kafka - cache invalidation topic"
+Type: [Dependency] | Name: "consume fat CDC event (Trip delay change)" | Source: "Notification Worker" -> Target: "Kafka - trips topic"
+Type: [Dependency] | Name: "consume fat CDC event (Payment status change)" | Source: "Notification Worker" -> Target: "Kafka - payments topic"
+Type: [Dependency] | Name: "consume fat CDC event (Reservation status change)" | Source: "Notification Worker" -> Target: "Kafka - reservations topic"
+Type: [Assembly] | Name: "Mail Server API" | Source: "Notification Worker" -> Target: "SMTP mail server (Brevo)"
+Type: [Dependency] | Name: "http request for reservation details" | Source: "Notification Worker" -> Target: "Booking Module"
+Type: [Dependency] | Name: "read/write" | Source: "Web application (React SPA)" -> Target: "Browser local storage cache"
+Type: [Assembly] | Name: "Fleet Management API" | Source: "API Gateway" -> Target: "Fleet Management Module"
+Type: [Assembly] | Name: "Geography & Routing API" | Source: "API Gateway" -> Target: "Geography & Routing Module"
+Type: [Assembly] | Name: "REST API" | Source: "Web application (React SPA)" -> Target: "API Gateway"
+Type: [Assembly] | Name: "Booking API" | Source: "API Gateway" -> Target: "Booking Module"
+Type: [Assembly] | Name: "Payment API" | Source: "API Gateway" -> Target: "Payment module"
+Type: [Assembly] | Name: "Trip Execution API" | Source: "API Gateway" -> Target: "Trip Execution Module"
+Type: [Dependency] | Name: "Register and retrieve reservation expiry task" | Source: "Booking Module" -> Target: "Redis task queue"
+Type: [Dependency] | Name: "http request for reservation details" | Source: "Payment module" -> Target: "Booking Module"
+Type: [Dependency] | Name: "consume fat CDC event (Payment status change)" | Source: "Booking Module" -> Target: "Kafka - payments topic"
+Type: [Dependency] | Name: "consume fat CDC event (Trip status change)" | Source: "Booking Module" -> Target: "Kafka - trips topic"
+Type: [Dependency] | Name: "consume fat CDC event (Reservation status change)" | Source: "Payment module" -> Target: "Kafka - reservations topic"

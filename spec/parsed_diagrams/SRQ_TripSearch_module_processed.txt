@@ -1,0 +1,14 @@
+=== DIAGRAM NAME: TripSearch module SRQ ===
+
+=== REQUIREMENTS ===
+- [Functional] "GET /api/trip-search/terminals" | Description: Authorization: Guest (Public access)  Fetches list of all active bus terminals from local Caffeine cache map "terminals" to populate origin and destination search panel dropdowns and client-side LocalStorage cache.
+- [Functional] "GET /api/trip-search/trips" | Description: Authorization: Guest (Public access)  Executes O(1) in-memory trip search using Caffeine cache maps. Supports/requires 6 query parameters: - originTerminalId - originCity - targetTerminalId - targetCity - passengerCount with "All Stations" city matching via negative values in terminal IDs, computing dynamic seat availability for the requested segment of a trip.
+- [Functional] "GET /api/trip-search/trips/{id}" | Description: Authorization: Passenger Mandatory query parameters: originTerminalId, targetTerminalId. Restriction: trip.status is in ['SCHEDULED', 'IN_PROGRESS']  Combines static trip details including route stop sequence from Caffeine cache, proceeds with a database query to fetch bus layout and calculate real-time seat occupancy (marking seats as available vs occupied for the requested route segment) for interactive seat selection.
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Trip Search Module"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "GET /api/trip-search/trips/{id}" -> Target: "Trip Search Module"
+- Type: [Realisation] | Source: "GET /api/trip-search/trips" -> Target: "Trip Search Module"
+- Type: [Realisation] | Source: "GET /api/trip-search/terminals" -> Target: "Trip Search Module"

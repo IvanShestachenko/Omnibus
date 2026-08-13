@@ -1,0 +1,14 @@
+=== DIAGRAM NAME: Notification service SRQ ===
+
+=== REQUIREMENTS ===
+- [Functional] "Kafka event consumer: reservations topic (Booking & Cancellation Emails)" | Description: Processing: Batched (max. 20 records in a single batch) (Single-threaded sequential loop)  On error: log CRITICAL, publish failed record to DLT topic, commit whole batch offset after loop completion  Internal REST Call: GET /api/booking/internal/reservations/bulk?ids={reservationIds} (bulk fetches passenger, trip, route details) External REST Call: POST /v3/smtp/email (Brevo SMTP API)  Consumed events: - ReservationUpdated fat event (status: CONFIRMED) - ReservationUpdated fat event (status: CANCELLED)  For CONFIRMED, generates in-memory ticket.pdf and sends email.  For CANCELLED, selects matching Brevo template by cancel_reason (cancellation_user_initiated, cancellation_admin_manual, cancellation_trip_confirmed, cancellation_trip_during_payment) and sends email.
+- [Functional] "Kafka event consumer: trips topic (Trip Delay Alert Dispatcher)" | Description: Processing: Single-record (non-batched)  On error: log CRITICAL, no DLT topic  Internal REST Call: GET /api/booking/internal/delay-notifications?tripId={tripId}&amp;delayedFromStopId={latest_delayed_from_stop_id} (queries Core for unboarded passengers on delayed segment) External REST Call: POST /v3/smtp/email (Brevo SMTP API)  Consumed events: - TripDelayUpdated CDC event (tripId, final_delay_minutes, latest_delayed_from_stop_id)  Queries Core Booking Module via internal REST to fetch unboarded passengers (is_boarded = false) on affected downstream segments, sending email alerts via Brevo SMTP API. Delivery errors are logged without DLT retries, committing offset after completion.
+- [Functional] "Kafka event consumer: payments topic (Refund Notification Dispatcher)" | Description: Processing: Batched (max. 20 records in a single batch) (Single-threaded sequential loop)  On error: log CRITICAL, publish failed record to DLT topic, commit whole batch offset after loop completion  Internal REST Call:  GET /api/booking/internal/reservations/bulk?ids={reservationIds} (bulk fetches passenger, trip, route details) External REST Call: POST /v3/smtp/email (Brevo SMTP API)  Consumed events: - PaymentUpdated fat event (status: REFUNDED)  Bulk fetches passenger details via internal REST call and triggers Brevo SMTP API to send refund confirmation email.
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Notification Worker"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "Kafka event consumer: payments topic (Refund Notification Dispatcher)" -> Target: "Notification Worker"
+- Type: [Realisation] | Source: "Kafka event consumer: reservations topic (Booking & Cancellation Emails)" -> Target: "Notification Worker"
+- Type: [Realisation] | Source: "Kafka event consumer: trips topic (Trip Delay Alert Dispatcher)" -> Target: "Notification Worker"

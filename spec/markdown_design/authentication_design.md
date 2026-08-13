@@ -52,10 +52,10 @@ To align with the domain model and prevent security/privilege leakage, roles are
 ### Role Categorization
 1. **Anonymous / Guest:** Unauthenticated visitors.
    * *Privileges:* `Register`, `Log in`, `Search trips`.
-2. **Logged-in User:** The base authenticated user.
-   * *Privileges:* `Log out`, `Manage own profile` (change name, credentials).
-3. **Passenger (Customer):** Regular passenger account.
-   * *Privileges:* Inherits `Logged-in User`. Plus: `Book trip`, `Pay reservation`, `Cancel reservation`, `View own reservations`, `View reservation details`, `Show reservation QR`, `Search trips`.
+2. **Logged-in User:** The base authenticated user (`isAuthenticated()`).
+   * *Privileges:* `View own profile` (`GET /api/auth/me`).
+3. **Passenger (Customer):** Regular passenger account (`ROLE_PASSENGER`).
+   * *Privileges:* Inherits `Logged-in User`. Plus: `Update own profile` (`PUT /api/auth/me`), `Book trip`, `Pay reservation`, `Cancel reservation`, `View own reservations`, `View reservation details`, `Show reservation QR`, `Search trips`.
 4. **Driver (Employee):** Bus drivers.
    * *Privileges:* Inherits `Logged-in User`. Plus: `View assigned trips`, `Check-in passengers`, `Indicate trip start / completion`, `Indicate trip delay`, `Indicate arrival / departure from route stop`, `Start / finish boarding`.
 5. **Admin (Employee):** System dispatchers and managers.
@@ -182,6 +182,18 @@ public class Driver extends User {
 @Entity
 @Table(name = "admin")
 public class Admin extends User {
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "office_id")
+    private Office office;
+
+    public Office getOffice() {
+        return office;
+    }
+
+    public void setOffice(Office office) {
+        this.office = office;
+    }
+
     @Override
     public String getRoleName() {
         return "ADMIN";
@@ -211,7 +223,13 @@ public class SuperAdmin extends Admin {
        .sign(Algorithm.RSA256(publicKey, privateKey));
    ```
 
-2. **Stateless Authorization (Resource Servers):**
+2. **Role-Based Post-Login Navigation (React SPA):**
+   Upon successful authentication (`POST /api/auth/login` returning `200 OK`), the frontend stores the JWT token and user metadata in `LocalStorage`, updates `AuthContext`, and performs role-specific redirection:
+   - **`PASSENGER` / `USER`:** Redirects to the original requested page or main search page.
+   - **`ADMIN` / `SUPER_ADMIN`:** Redirects to the Admin Panel management dashboard.
+   - **`DRIVER`:** Redirects to the driver's trip execution schedule: `/fleet/trips?driverId=<userId>`.
+
+3. **Stateless Authorization (Resource Servers):**
    Peripheral microservices and monolith modules verify the JWT in-memory using the public RSA key. They extract the `"role"` claim and populate the Spring Security context with `SimpleGrantedAuthority`:
    ```java
    String role = jwt.getClaim("role").asString();
@@ -221,7 +239,7 @@ public class SuperAdmin extends Admin {
    SecurityContextHolder.getContext().setAuthentication(auth);
    ```
 
-3. **Controller Security Configuration:**
+4. **Controller Security Configuration:**
    Method-level security is enforced using Spring's `@PreAuthorize` annotation, separating passenger and corporate workflows:
    ```java
    // Passenger-only endpoint
@@ -239,3 +257,20 @@ public class SuperAdmin extends Admin {
    @PreAuthorize("hasRole('SUPER_ADMIN')")
    public ResponseEntity<TerminalResponse> createTerminal(...) { ... }
    ```
+
+---
+
+## 6. User Ban / Unban & Real-Time Security Enforcement
+
+### 6.1 Polymorphic Role Resolution & Ban Validation
+- **Polymorphic JPA Retrieval:** Executing `userRepository.findById(targetUserId)` issues 1 single SQL `SELECT` with `LEFT JOIN`s across `passenger`, `driver`, `admin`, and `super_admin` tables (`InheritanceType.JOINED`). JPA automatically instantiates the concrete subclass (`Passenger`, `Driver`, `Admin`, `SuperAdmin`) and polymorphically resolves `user.getRole()`.
+- **Self-Ban Guard:** Admins cannot ban their own account (`currentAdminId != targetUserId`).
+- **SuperAdmin Protection Guard:** `SUPER_ADMIN` accounts are immune to banning (`user.getRole() != Role.ROLE_SUPER_ADMIN`).
+- **Driver Active Shifts Guard:** If `operation == 'ban'` and `targetUser.getRole() == 'ROLE_DRIVER'`, the service checks for active or scheduled trips (`driverHasActiveTrips(targetUser.id, statuses: ['SCHEDULED', 'IN_PROGRESS'])`). If true, throws `InvalidUserOperationException` mapped to **`409 Conflict`** (`"Cannot ban driver with assigned active or scheduled trips. Reassign trips first"`).
+
+### 6.2 Real-Time Ban Propagation (Zero Latency)
+1. **Endpoint Access:** `PUT /api/auth/users/{id}/ban-status` (Body: `{"isBanned": boolean}`, protected by `hasAnyRole('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')`).
+2. **DB Update:** `UPDATE users SET is_banned = :isBanned, banned_at = (CASE WHEN :isBanned THEN NOW() ELSE NULL END) WHERE id = :userId`.
+3. **Debezium WAL CDC:** Captures the `UPDATE users` event and publishes to `Kafka cache invalidation topic`.
+4. **Caffeine Cache Update:** `bannedUsers` Caffeine map updates immediately (`bannedUsers.put(userId, true)`).
+5. **Spring Security Filter Chain Enforcement:** On every subsequent HTTP request, Spring Security filter checks `bannedUsers.get(userId)`. If `true`, throws `LockedException` $\rightarrow$ returns `403 Forbidden` and invalidates active session!

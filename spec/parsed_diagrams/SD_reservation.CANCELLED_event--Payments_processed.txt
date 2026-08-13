@@ -1,0 +1,31 @@
+=== DIAGRAM NAME: Reservation.CANCELLED event --> Payments ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Kafka reservations topic (Type: Sequence) | Position: [Left=298;Top=50;Right=389;Bottom=1440;]
+- Kafka reservations DLT topic (Type: Sequence) | Position: [Left=102;Top=50;Right=194;Bottom=1440;]
+- Kafka payments topic (Type: Sequence) | Position: [Left=1085;Top=50;Right=1175;Bottom=1440;]
+- Payments Service (Type: Sequence) | Position: [Left=491;Top=50;Right=580;Bottom=1440;]
+- Stripe Sandbox Payment Gateway (Type: Sequence) | Position: [Left=889;Top=50;Right=978;Bottom=1440;]
+- PostgreSQL DB: payments schema (Type: Sequence) | Position: [Left=682;Top=50;Right=771;Bottom=1440;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: Completed payment for the current reservation_id found in DB OR No payment with the status of COMPLETED found for the current reservation_id) | Position: [Left=486;Top=493;Right=1180;Bottom=1177;]
+- Frame (Conditions: Stripe http response: 200 OK OR Stripe http response: 4xx / 5xx / timeout after 5-second wait) | Position: [Left=510;Top=815;Right=1162;Bottom=1158;]
+- Frame (Conditions: Unnamed/Generic Fragment) | Position: [Left=461;Top=446;Right=1197;Bottom=1200;]
+
+=== NOTES ===
+- Content: "The polled batch from reservations topic may contain a mix of different event statuses (TIMED_OUT, CANCELLED) processed in the same loop. This diagram displays only the CANCELLED execution path." | Attached To: [Message (poll next batch of events), Message (Consume BATCH of ReservationUpdated events (status: CANCELLED))]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Payments Service -> Kafka reservations topic : poll next batch of events | Coords: [PtStartX=530;PtStartY=-167;PtEndX=348;PtEndY=-167;]
+2. [Synchronous, Call] Kafka reservations topic -> Payments Service : Consume BATCH of ReservationUpdated events (status: CANCELLED) | Coords: [PtStartX=348;PtStartY=-244;PtEndX=530;PtEndY=-244;]
+3. [Synchronous, Call] Payments Service -> PostgreSQL DB: payments schema : SQL select payment records where reservation_id IN (:reservationIds) AND status == "COMPLETED" | Coords: [PtStartX=540;PtStartY=-342;PtEndX=721;PtEndY=-342;]
+4. [Synchronous, Call] PostgreSQL DB: payments schema -> Payments Service : Return payment record (transaction_id) | Coords: [PtStartX=721;PtStartY=-398;PtEndX=540;PtEndY=-398;]
+5. [Synchronous, Call] Payments Service -> Payments Service : End current iteration without adding the currently processed event to failedEvents list | Coords: [PtStartX=540;PtStartY=-581;PtEndX=545;PtEndY=-596;]
+6. [Synchronous, Call] Payments Service -> Stripe Sandbox Payment Gateway : POST /refunds Body: {transaction_id} | Coords: [PtStartX=540;PtStartY=-720;PtEndX=928;PtEndY=-720;]
+7. [Synchronous, Call] Stripe Sandbox Payment Gateway -> Payments Service : Stripe http response | Coords: [PtStartX=928;PtStartY=-783;PtEndX=540;PtEndY=-783;]
+8. [Synchronous, Call] Payments Service -> Payments Service : Add currently processed event to the failedEvents list, end current iteration | Coords: [PtStartX=540;PtStartY=-906;PtEndX=545;PtEndY=-921;]
+9. [Synchronous, Call] Payments Service -> PostgreSQL DB: payments schema : SQL update payment status to REFUNDED | Coords: [PtStartX=540;PtStartY=-1048;PtEndX=721;PtEndY=-1048;]
+10. [Asynchronous, Call] PostgreSQL DB: payments schema -> Kafka payments topic : WAL CDC (Debezium): Publish PaymentUpdated event (status: REFUNDED) | Coords: [PtStartX=731;PtStartY=-1103;PtEndX=1125;PtEndY=-1103;]
+11. [Synchronous, Call] Payments Service -> Kafka reservations DLT topic : Publish all events from the failedEvents list to DLT topic (no automatic retries) | Coords: [PtStartX=530;PtStartY=-1279;PtEndX=153;PtEndY=-1279;]
+12. [Synchronous, Call] Payments Service -> Kafka reservations topic : Acknowledge & Commit offset (WHOLE BATCH COMMIT) | Coords: [PtStartX=530;PtStartY=-1343;PtEndX=348;PtEndY=-1343;]
