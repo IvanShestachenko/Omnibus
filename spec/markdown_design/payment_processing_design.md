@@ -2,6 +2,11 @@
 
 This document details the sequence flow and internal architecture of the Payment Microservice, integrating with Stripe, Kafka, the Booking Module, and the Notification Service.
 
+> **Target-state design.** Some flows below, including automatic refunds and unwrapped CDC events,
+> are architectural targets rather than the current runtime. The implemented system uses the full
+> Debezium envelope, at-least-once Kafka delivery, and durable Core settlement receipts. See
+> `docs/OPERATIONS.md` for deployable behavior and remaining cutover blockers.
+
 ---
 
 ## 1. Sequence Diagrams: Payment Processing Phases
@@ -396,5 +401,4 @@ When Stripe returns a synchronous failure response (e.g., `402 Payment Required`
    - The React client immediately hides the payment form, triggers the expiration overlay modal, and blocks any further attempts.
 
 ---
-
 

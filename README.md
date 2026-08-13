@@ -417,9 +417,11 @@ Already implemented:
   dedicated service credential. No Gateway or Ingress route exposes it yet.
 - **Asynchronous payment completion:** Debezium routes completed Payment Service rows to a
   dedicated Kafka topic. One shared backend consumer group validates the fat event under a
-  reservation row lock and applies an idempotent `PENDING` → `CONFIRMED` transition. Late or
-  mismatched payments remain fail-closed and produce a visible refund-required warning stub. The
-  service remains dark until reverse refund compensation and durable payment receipts are added.
+  reservation row lock and atomically persists an immutable receipt keyed by the Payment Service
+  payment ID. Exact Kafka replays return the stored outcome, while separate late, duplicate-charge,
+  or mismatched payments remain fail-closed with a durable refund-required result. The service
+  remains dark until reverse refund compensation and settlement/cancellation serialization are
+  added.
 - **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
   from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
   enough to trigger scaling, then verifies that the single Gateway rejects requests above its

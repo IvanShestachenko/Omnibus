@@ -2,6 +2,7 @@ package cz.cvut.ear.bus2holiday.messaging.payment;
 
 import cz.cvut.ear.bus2holiday.service.ReservationPaymentCompletionService;
 import cz.cvut.ear.bus2holiday.service.ReservationPaymentCompletionService.Result;
+import cz.cvut.ear.bus2holiday.model.enums.PaymentCompletionOutcome;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
@@ -48,6 +49,18 @@ public class PaymentCompletionConsumer {
     }
 
     private void logAfterCommit(PaymentCompletedEvent payment, Result result) {
+        if (result.replayed()
+                && result.outcome() == PaymentCompletionOutcome.CONFIRMED) {
+            LOG.atDebug()
+                    .addKeyValue("event.action", "payment_completion_replayed")
+                    .addKeyValue("payment.id", payment.paymentId())
+                    .addKeyValue("reservation.id", payment.reservationId())
+                    .addKeyValue("payment.outcome", result.outcome())
+                    .addKeyValue("reason", result.reason())
+                    .log("Completed payment was already recorded by Core");
+            return;
+        }
+
         switch (result.outcome()) {
             case CONFIRMED ->
                     LOG.atInfo()
@@ -55,18 +68,13 @@ public class PaymentCompletionConsumer {
                             .addKeyValue("payment.id", payment.paymentId())
                             .addKeyValue("reservation.id", payment.reservationId())
                             .log("Confirmed reservation from completed payment CDC event");
-            case DUPLICATE ->
-                    LOG.atDebug()
-                            .addKeyValue("event.action", "payment_completion_duplicate")
-                            .addKeyValue("payment.id", payment.paymentId())
-                            .addKeyValue("reservation.id", payment.reservationId())
-                            .log("Completed payment matched an already settled reservation");
             case REFUND_REQUIRED ->
                     LOG.atWarn()
                             .addKeyValue("event.action", "payment_refund_required")
                             .addKeyValue("payment.id", payment.paymentId())
                             .addKeyValue("reservation.id", payment.reservationId())
                             .addKeyValue("reason", result.reason())
+                            .addKeyValue("payment.replayed", result.replayed())
                             .addKeyValue("reservation.status", result.reservationStatus())
                             .addKeyValue("trip.status", result.tripStatus())
                             .log(
