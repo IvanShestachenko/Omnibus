@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-service-config
+  namespace: omnibus
+data:
+  PORT: "8080"
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bus2holiday
+  SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+  SPRING_SQL_INIT_MODE: never
+  CORE_BACKEND_URI: http://backend:8080
+  PAYMENT_GATEWAY_PROVIDER: mock
+  CONSOLE_LOG_STRUCTURED_FORMAT: ecs

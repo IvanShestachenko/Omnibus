@@ -11,6 +11,8 @@ The backend has no packaged database password or JWT signing key. Set:
 - `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`;
 - `JWT_PRIVATE_KEY` and `JWT_PUBLIC_KEY` as Spring resource locations such as
   `file:/absolute/path/jwt-private.pem`;
+- `INTERNAL_SYSTEM_TOKEN`, shared only by Core and Payment Service and at least 32 random
+  characters long;
 - optional `JWT_EXPIRATION`, in milliseconds; the default is 12 hours;
 - optional `TRIP_SEARCH_CACHE_TTL` and `TRIP_SEARCH_CACHE_MAXIMUM_SIZE`; defaults are `30s`
   and `512` entries;
@@ -49,6 +51,7 @@ POSTGRES_USER=app
 POSTGRES_PASSWORD=replace-with-a-random-local-password
 JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
 JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
+INTERNAL_SYSTEM_TOKEN=replace-with-at-least-32-random-characters
 ```
 
 Generate the database password with `openssl rand -base64 32`. Then validate and start:
@@ -58,15 +61,16 @@ docker compose config
 docker compose up --build
 ```
 
-The backend is available at `http://localhost:8080`; PostgreSQL and the Kafka Connect REST API
+The backend is available at `http://localhost:8080`; the dark Payment Service is available only
+through the local loopback binding at `http://localhost:8082`. PostgreSQL and the Kafka Connect REST API
 bind only to loopback (`5432` and `8083`). Kafka is internal to the Compose network. Compose
 creates the Kafka topics, starts the backend and its Flyway/demo initialization, and then
 idempotently registers the Debezium connector. A final synthetic bootstrap event clears Trip
 Search entries loaded before replication-slot creation. The k3s pipeline closes the same Trip
 Search bootstrap window by replacing every backend pod after connector registration. Account-state
-bootstrap uses a genuine Debezium heartbeat in both environments. Both key files are
-copied by a short-lived init service into a private named volume owned by the non-root backend UID,
-then mounted read-only.
+bootstrap uses a genuine Debezium heartbeat in both environments. A short-lived init service copies
+both key files into a private backend volume and copies only `public.pem` into the Payment Service
+volume. Both volumes are owned by the non-root application UID and mounted read-only.
 
 The Compose and k3s CDC setup deliberately reuses the application database account. The official
 Debezium container is intended for evaluation, Kafka has one plaintext broker with replication
@@ -112,7 +116,7 @@ Useful local diagnostics:
 
 ```bash
 docker compose ps
-docker compose logs kafka debezium-connect debezium-init app
+docker compose logs kafka debezium-connect debezium-init app payment-service
 docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server kafka:9092 \
   --topic omnibus.cache-invalidation \
@@ -341,13 +345,15 @@ available.
 
 ## GitLab CI/CD variables
 
-Every non-main pipeline builds the API Gateway container without publishing it. The main-branch
-pipeline builds and publishes separate backend and API Gateway images. The deploy job fails before
-changing the cluster unless all of these variables are non-empty:
+Every non-main pipeline builds the API Gateway and Payment Service containers without publishing
+them. The main-branch pipeline builds and publishes separate backend, API Gateway, and Payment
+Service images. The deploy job fails before changing the cluster unless all of these variables are
+non-empty:
 
 - `KUBE_CONFIG`: base64-encoded kubeconfig;
 - `DB_USER`, `DB_PASSWORD`;
 - `JWT_PRIVATE_KEY_B64`, `JWT_PUBLIC_KEY_B64`;
+- `INTERNAL_SYSTEM_TOKEN`: at least 32 random characters, shared only by Core and Payment Service;
 - `INGRESS_HOST`: DNS hostname already pointing at the ingress address;
 - `TLS_CLUSTER_ISSUER`: installed cert-manager ClusterIssuer name.
 
@@ -359,6 +365,11 @@ serialized. Superseded pipelines are auto-cancelled while their jobs are still
 interruptible; once a deployment starts it is deliberately non-interruptible, and the
 newer deployment follows it.
 
+The deploy job stores the internal token in a Kubernetes Secret and puts only its SHA-256
+fingerprint in the Core and Payment Service pod templates. Rotating the credential therefore
+triggers both rollouts even when the same application commit is redeployed; the dark-deployment
+smoke check then expects an authenticated Core lookup to return `404` for a reserved nonexistent ID.
+
 Encode files without embedded newlines:
 
 ```bash
@@ -367,16 +378,18 @@ base64 < .local/keys/jwt-public.pem | tr -d '\n'
 base64 < /path/to/kubeconfig | tr -d '\n'
 ```
 
-Store credentials as masked/protected GitLab variables. The deployment renders only the
-explicit placeholders in Secret, Deployment, and Ingress templates. Both application images are
-pinned to `CI_COMMIT_SHA`; no `latest` image is applied to the cluster. Traefik publishes only
-`/api` through the API Gateway. The backend remains reachable only through its ClusterIP Service,
-and the Gateway receives only `public.pem`, never the JWT private key.
+Store credentials as masked/protected GitLab variables. The deployment renders only the explicit
+placeholders in Secret, Deployment, and Ingress templates. All application images are pinned to
+`CI_COMMIT_SHA`; no `latest` image is applied to the cluster. Traefik publishes only `/api` through
+the API Gateway. The backend and Payment Service remain reachable only through ClusterIP Services,
+and both the Gateway and Payment Service receive only `public.pem`, never the JWT private key.
 
 ## Health, rollout, and rollback
 
-- Liveness: `/actuator/health/liveness` for both applications.
+- Liveness: `/actuator/health/liveness` for Core, Payment Service, and Gateway.
 - Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity.
+- Payment Service readiness: `/actuator/health/readiness`; this includes its isolated schema's
+  PostgreSQL connectivity. It is intentionally not an Ingress target yet.
 - Revocation projection: the `revocationProjection` component on `/actuator/health` reports
   `LOCAL_PROJECTION` or `POSTGRESQL_FALLBACK`; it is diagnostic and is not part of liveness.
 - Gateway readiness: `/actuator/health/readiness`; this checks the Gateway process. The deployment
@@ -391,13 +404,16 @@ kubectl get hpa/backend -n omnibus
 kubectl describe hpa/backend -n omnibus
 kubectl top pods -n omnibus -l app=backend
 kubectl describe deployment/backend -n omnibus
+kubectl describe deployment/payment-service -n omnibus
 kubectl describe deployment/api-gateway -n omnibus
 kubectl logs deployment/backend -n omnibus
+kubectl logs deployment/payment-service -n omnibus
 kubectl logs deployment/api-gateway -n omnibus
 kubectl logs statefulset/kafka -n omnibus
 kubectl logs deployment/debezium-connect -n omnibus
 kubectl get job/debezium-register -n omnibus
 kubectl rollout status deployment/backend -n omnibus
+kubectl rollout status deployment/payment-service -n omnibus
 kubectl rollout status deployment/api-gateway -n omnibus
 ```
 
@@ -405,10 +421,16 @@ Application rollback:
 
 ```bash
 kubectl rollout undo deployment/backend -n omnibus
+kubectl rollout undo deployment/payment-service -n omnibus
 kubectl rollout undo deployment/api-gateway -n omnibus
 kubectl rollout status deployment/backend -n omnibus
+kubectl rollout status deployment/payment-service -n omnibus
 kubectl rollout status deployment/api-gateway -n omnibus
 ```
+
+Rolling back or deleting the dark Payment Service leaves its additive `payment_service` schema in
+PostgreSQL. That dormant schema does not affect Core and should be retained for a later rollout;
+schema removal is a separate destructive operation and is not part of application rollback.
 
 If the first Gateway release must be bypassed before it has usable revision history, temporarily
 restore the previous direct-backend route:
@@ -442,13 +464,14 @@ strategy. The same limitation applies to the one-broker Kafka StatefulSet and it
 
 ## Key rotation
 
-Generate a new pair, update both GitLab variables, and deploy the backend and Gateway together. If
-the deployment retries the same commit SHA, explicitly restart both applications after the Secret
-has been updated because both processes load their keys only during startup:
+Generate a new pair, update both GitLab variables, and deploy Core, Payment Service, and Gateway
+together. If the deployment retries the same commit SHA, explicitly restart all three applications
+after the Secret has been updated because the processes load their keys only during startup:
 
 ```bash
-kubectl rollout restart deployment/backend deployment/api-gateway -n omnibus
+kubectl rollout restart deployment/backend deployment/payment-service deployment/api-gateway -n omnibus
 kubectl rollout status deployment/backend -n omnibus
+kubectl rollout status deployment/payment-service -n omnibus
 kubectl rollout status deployment/api-gateway -n omnibus
 ```
 
