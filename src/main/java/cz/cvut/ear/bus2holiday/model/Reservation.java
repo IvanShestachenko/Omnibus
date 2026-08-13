@@ -19,6 +19,8 @@ import java.util.Set;
 @Table(name = "reservation")
 public class Reservation extends BaseEntity {
 
+    public static final String BASE_CURRENCY = "EUR";
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
@@ -34,7 +36,7 @@ public class Reservation extends BaseEntity {
     private BigDecimal totalAmount;
 
     @Column(nullable = false, length = 3)
-    private String currency = "CZK";
+    private String currency = BASE_CURRENCY;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

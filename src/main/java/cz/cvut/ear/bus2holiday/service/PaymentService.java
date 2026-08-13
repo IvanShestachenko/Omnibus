@@ -97,9 +97,7 @@ public class PaymentService {
         payment.setReservationId(reservation.getId());
         payment.setUserId(reservation.getUser().getId());
         payment.setAmount(reservation.getTotalAmount());
-        // Reservation totals are calculated and persisted in the application's EUR base currency.
-        // User currency preferences are presentation-only until an authoritative FX service exists.
-        payment.setCurrency("EUR");
+        payment.setCurrency(reservation.getCurrency());
         payment.setStatus(PaymentStatus.COMPLETED);
         payment.setTransactionId(transactionId);
         payment.setPaidAt(now);
