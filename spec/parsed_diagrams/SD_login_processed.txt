@@ -1,0 +1,39 @@
+=== DIAGRAM NAME: Login ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- User (Guest) (Type: Actor) | Position: [Left=44;Top=50;Right=134;Bottom=2016;]
+- Core Authentification & Identity Module (Type: Sequence) | Position: [Left=566;Top=50;Right=676;Bottom=2016;]
+- PostgreSQL DB, core backend schema (Type: Sequence) | Position: [Left=765;Top=50;Right=869;Bottom=2016;]
+- API Gateway (Type: Sequence) | Position: [Left=389;Top=50;Right=481;Bottom=2016;]
+- Frontend (React) (Type: Sequence) | Position: [Left=211;Top=50;Right=301;Bottom=2016;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+
+=== NOTES ===
+- Content: "IF user account has is_banned == true in DB:  THEN  1. Core Authentification &amp; Identity Module throws UserBannedException. 2. DispatcherServlet maps it to 403 Forbidden http response via GlobalExceptionHandler.  3. API Gateway returns 403 Forbidden to frontend.  4. Frontend displays error popup (modal): 'Your account is banned. Please contact support.' (without redirect)." | Attached To: [Message (User is_banned field validation result)]
+- Content: "IF in-memory backend validation of the request fails:  THEN  1. Core Authentification &amp; Identity Module throws MethodArgumentNotValidException.  2. DispatcherServlet maps it to 400 Bad Request http response via GlobalExceptionHandler.  3. API Gateway returns 400 Bad Request to frontend.  4. Frontend re-displays login page with pre-filled email and validation errors next to corresponding form fields." | Attached To: [Message (In-memory backend validation status)]
+- Content: "IF password comparison via BCrypt.checkpw fails (wrong password):  THEN  1. Core Authentification &amp; Identity Module throws BadCredentialsException.  2. DispatcherServlet maps it to 401 Unauthorized http response via GlobalExceptionHandler.  3. API Gateway returns 401 Unauthorized to frontend.  4. Frontend displays generic non-modal warning notification: 'Invalid email or password'." | Attached To: [Message (Password verified (correct))]
+- Content: "IF user with the requested email does not exist in DB:  THEN  1. Core Authentification &amp; Identity Module throws UserNotFoundException.  2. DispatcherServlet maps it to 401 Unauthorized http response via GlobalExceptionHandler. 3. API Gateway returns 401 Unauthorized to frontend.  4. Frontend displays generic non-modal warning notification: 'Invalid email or password'." | Attached To: [Message (SQL query response (includes password hash, is_banned for existing record))]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] User (Guest) -> Frontend (React) : Enters email and password, presses "Login" button | Coords: [PtStartX=94;PtStartY=-185;PtEndX=251;PtEndY=-185;]
+2. [Synchronous, Call] Frontend (React) -> Frontend (React) : Frontend validation | Coords: [PtStartX=261;PtStartY=-257;PtEndX=266;PtEndY=-272;]
+3. [Synchronous, Call] Frontend (React) -> Frontend (React) : Frontend validation status | Coords: [PtStartX=266;PtStartY=-322;PtEndX=261;PtEndY=-337;]
+4. [Synchronous, Call] Frontend (React) -> API Gateway : POST /api/auth/login {"email": "...", "password": "..."} | Coords: [PtStartX=261;PtStartY=-421;PtEndX=430;PtEndY=-421;]
+5. [Synchronous, Call] API Gateway -> API Gateway : Apply rate limiting & inject request trace id | Coords: [PtStartX=440;PtStartY=-483;PtEndX=445;PtEndY=-498;]
+6. [Synchronous, Call] API Gateway -> Core Authentification & Identity Module : POST /api/auth/login {"email": "...", "password": "..."} Headers: {"X-Trace-Id": "<trace_id>"} | Coords: [PtStartX=440;PtStartY=-597;PtEndX=616;PtEndY=-597;]
+7. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : In-memory backend validation of the request | Coords: [PtStartX=626;PtStartY=-666;PtEndX=631;PtEndY=-681;]
+8. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : In-memory backend validation status | Coords: [PtStartX=631;PtStartY=-730;PtEndX=626;PtEndY=-745;]
+9. [Synchronous, Call] Core Authentification & Identity Module -> PostgreSQL DB, core backend schema : SQL SELECT user record by email | Coords: [PtStartX=626;PtStartY=-871;PtEndX=812;PtEndY=-871;]
+10. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Authentification & Identity Module : SQL query response (includes password hash, is_banned for existing record) | Coords: [PtStartX=812;PtStartY=-957;PtEndX=626;PtEndY=-957;]
+11. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Validate user is_banned field | Coords: [PtStartX=626;PtStartY=-1045;PtEndX=631;PtEndY=-1060;]
+12. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : User is_banned field validation result | Coords: [PtStartX=631;PtStartY=-1130;PtEndX=626;PtEndY=-1145;]
+13. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Verify password via BCrypt.checkpw() | Coords: [PtStartX=626;PtStartY=-1228;PtEndX=631;PtEndY=-1243;]
+14. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Password verified (correct) | Coords: [PtStartX=631;PtStartY=-1298;PtEndX=626;PtEndY=-1313;]
+15. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : user.getRoleName() (Polymorphic getter call to extract role name) | Coords: [PtStartX=626;PtStartY=-1410;PtEndX=631;PtEndY=-1425;]
+16. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Generate JWT token (payload: userId, role) | Coords: [PtStartX=626;PtStartY=-1488;PtEndX=631;PtEndY=-1503;]
+17. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Sign JWT token via RSA Private Key | Coords: [PtStartX=626;PtStartY=-1570;PtEndX=631;PtEndY=-1585;]
+18. [Synchronous, Call] Core Authentification & Identity Module -> Core Authentification & Identity Module : Instantiate LoginResponse dto and map it to JSON | Coords: [PtStartX=626;PtStartY=-1667;PtEndX=631;PtEndY=-1682;]
+19. [Synchronous, Call] Core Authentification & Identity Module -> API Gateway : 200 OK {"accessToken": "<JWT>", JSON LoginResponse dto} | Coords: [PtStartX=616;PtStartY=-1765;PtEndX=440;PtEndY=-1765;]
+20. [Synchronous, Call] API Gateway -> Frontend (React) : 200 OK {"accessToken": "<JWT>", JSON LoginResponse dto} | Coords: [PtStartX=430;PtStartY=-1849;PtEndX=261;PtEndY=-1849;]
+21. [Synchronous, Call] Frontend (React) -> User (Guest) : Store JWT, userId and role in LocalStorage, update AuthContext, stop loader, redirect based on role (USER: original page, ADMIN: admin panel, DRIVER: /fleet/trips?driverId=<userId>) | Coords: [PtStartX=251;PtStartY=-1944;PtEndX=94;PtEndY=-1944;]

@@ -1,0 +1,50 @@
+=== DIAGRAM NAME: Ban or unban user ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Core Auth & Idedntity module, AuthController (Type: Sequence) | Position: [Left=797;Top=50;Right=915;Bottom=2481;]
+- API Gateway (Type: Sequence) | Position: [Left=422;Top=50;Right=512;Bottom=2481;]
+- Core Auth & Idedntity module, AuthService (Type: Sequence) | Position: [Left=1014;Top=50;Right=1122;Bottom=2481;]
+- Spring security filter chain (Type: Sequence) | Position: [Left=608;Top=50;Right=699;Bottom=2481;]
+- Kafka cache invalidation topic (Type: Sequence) | Position: [Left=1666;Top=50;Right=1756;Bottom=2481;]
+- Core caffeine cache, bannedUsers map (Type: Sequence) | Position: [Left=1235;Top=50;Right=1342;Bottom=2481;]
+- Frontend (React) (Type: Sequence) | Position: [Left=248;Top=50;Right=338;Bottom=2481;]
+- PostgreSQL DB, core backend schema (Type: Sequence) | Position: [Left=1458;Top=50;Right=1548;Bottom=2481;]
+- User (Admin / SuperAdmin) (Type: Actor) | Position: [Left=59;Top=50;Right=193;Bottom=2481;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: isBanned == false in request (operation == unban) OR isBanned == true in request (operation == ban)) | Position: [Left=1035;Top=1598;Right=1547;Bottom=1888;]
+
+=== NOTES ===
+- Content: "On failure throws: AccessDeniedException  Mapped to: 403 Forbidden (message: "Access denied")" | Attached To: [Message (hasAnyRole verification status )]
+- Content: "On failure throws: EntityNotFoundException Mapped to: 404 Not Found (message: "User not found")" | Attached To: [Message (Validate user entity existence)]
+- Content: "Failed scenarios: IF (!securityUtils.hasRole('ROLE_SUPER_ADMIN') AND targetUser.getRole() IN ('ROLE_ADMIN', 'ROLE_DRIVER')) OR (targetUser.getRole() == 'ROLE_SUPER_ADMIN') OR (targetUser.getId() == securityUtils.getCurrentUserId()): THEN    1. UserService throws AccessDeniedException.   2. DispatcherServlet maps it to 403 Forbidden (message: "Insufficient privileges to ban specified user account").   3. API Gateway returns 403 Forbidden HTTP response to Frontend.   4. Frontend displays error modal "Access Denied: Insufficient privileges".  ELSE IF operation == 'ban' AND targetUser.getRole() == 'ROLE_DRIVER' AND driverHasActiveTrips(targetUser.id, statuses: ['SCHEDULED', 'IN_PROGRESS']): THEN    1. UserService throws InvalidUserOperationException.   2. DispatcherServlet maps it to 409 Conflict (message: "Cannot ban driver with assigned active or scheduled trips").   3. API Gateway returns 409 Conflict HTTP response to Admin UI.   4. Admin UI displays error modal "Cannot Ban Driver: Driver currently has assigned active or scheduled trips. Reassign trips first"." | Attached To: [Message (Validate restrictions by roles (Verify self-ban guard, SuperAdmin protection guard, and driver active shifts))]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] User (Admin / SuperAdmin) -> Frontend (React) : Clicks "Ban User" / "Unban User" button in user management table | Coords: [PtStartX=131;PtStartY=-164;PtEndX=288;PtEndY=-164;]
+2. [Synchronous, Call] Frontend (React) -> User (Admin / SuperAdmin) : Renders ban/unban confirmation modal | Coords: [PtStartX=288;PtStartY=-229;PtEndX=131;PtEndY=-229;]
+3. [Synchronous, Call] User (Admin / SuperAdmin) -> Frontend (React) : Confirms ban/unban action in modal | Coords: [PtStartX=131;PtStartY=-286;PtEndX=288;PtEndY=-286;]
+4. [Synchronous, Call] Frontend (React) -> API Gateway : PUT /api/auth/users/{id}/ban-status Headers: {"Authorization": "Bearer <JWT>"} Body: {"isBanned": "true/false"} | Coords: [PtStartX=298;PtStartY=-345;PtEndX=462;PtEndY=-345;]
+5. [Synchronous, Call] API Gateway -> API Gateway : Verify JWT signature via public RSA key, apply rate limiting by IP, generate & assign trace_id | Coords: [PtStartX=472;PtStartY=-413;PtEndX=477;PtEndY=-428;]
+6. [Synchronous, Call] API Gateway -> Spring security filter chain : PUT /api/auth/users/{id}/ban-status Headers: {Request-trace-id, "Authorization": "Bearer <JWT>"} Body: {"isBanned": "true/false"} | Coords: [PtStartX=472;PtStartY=-521;PtEndX=648;PtEndY=-521;]
+7. [Synchronous, Call] Spring security filter chain -> Spring security filter chain : Validate token via public RSA key & set SecurityContext | Coords: [PtStartX=658;PtStartY=-570;PtEndX=663;PtEndY=-585;]
+8. [Synchronous, Call] Spring security filter chain -> Spring security filter chain : Token validation status (Valid) | Coords: [PtStartX=663;PtStartY=-641;PtEndX=658;PtEndY=-656;]
+9. [Synchronous, Call] Spring security filter chain -> Spring security filter chain : Extract user_id and user authorities to SecurityContext | Coords: [PtStartX=658;PtStartY=-727;PtEndX=663;PtEndY=-742;]
+10. [Synchronous, Call] Spring security filter chain -> Core caffeine cache, bannedUsers map : Verify if admin user_id is in BannedUsers Caffeine cache map | Coords: [PtStartX=658;PtStartY=-812;PtEndX=1283;PtEndY=-812;]
+11. [Synchronous, Call] Core caffeine cache, bannedUsers map -> Spring security filter chain : User ban verification status  | Coords: [PtStartX=1283;PtStartY=-885;PtEndX=658;PtEndY=-885;]
+12. [Synchronous, Call] Spring security filter chain -> Core Auth & Idedntity module, AuthController : setBannedStatus(targetUserId: Long, isBanned: boolean) | Coords: [PtStartX=658;PtStartY=-980;PtEndX=851;PtEndY=-980;]
+13. [Synchronous, Call] Core Auth & Idedntity module, AuthController -> Core Auth & Idedntity module, AuthController : Verify @PreAuthorize("hasAnyRole('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')") via SecurityContext | Coords: [PtStartX=861;PtStartY=-1029;PtEndX=866;PtEndY=-1044;]
+14. [Synchronous, Call] Core Auth & Idedntity module, AuthController -> Core Auth & Idedntity module, AuthController : hasAnyRole verification status  | Coords: [PtStartX=866;PtStartY=-1086;PtEndX=861;PtEndY=-1101;]
+15. [Synchronous, Call] Core Auth & Idedntity module, AuthController -> Core Auth & Idedntity module, AuthService : setBannedStatus(targetUserId: Long, isBanned: boolean) | Coords: [PtStartX=861;PtStartY=-1168;PtEndX=1063;PtEndY=-1168;]
+16. [Synchronous, Call] Core Auth & Idedntity module, AuthService -> PostgreSQL DB, core backend schema : SQL SELECT u FROM User u LEFT JOIN passenger p ON p.user_id = u.id LEFT JOIN driver d ON d.user_id = u.id LEFT JOIN admin a ON a.user_id = u.id LEFT JOIN super_admin sa ON sa.user_id = a.user_id WHERE u.id = :targetUserId FOR UPDATE | Coords: [PtStartX=1073;PtStartY=-1280;PtEndX=1498;PtEndY=-1280;]
+17. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Auth & Idedntity module, AuthService : SQL query response (Polymorphic User entity graph: Passenger, Driver, Admin, or SuperAdmin) | Coords: [PtStartX=1498;PtStartY=-1350;PtEndX=1073;PtEndY=-1350;]
+18. [Synchronous, Call] Core Auth & Idedntity module, AuthService -> Core Auth & Idedntity module, AuthService : Validate user entity existence | Coords: [PtStartX=1073;PtStartY=-1424;PtEndX=1078;PtEndY=-1439;]
+19. [Synchronous, Call] Core Auth & Idedntity module, AuthService -> Core Auth & Idedntity module, AuthService : Validate restrictions by roles (Verify self-ban guard, SuperAdmin protection guard, and driver active shifts) | Coords: [PtStartX=1073;PtStartY=-1530;PtEndX=1078;PtEndY=-1545;]
+20. [Synchronous, Call] Core Auth & Idedntity module, AuthService -> PostgreSQL DB, core backend schema : BEGIN TRANSACTION; UPDATE users SET is_banned = :isBanned, banned_at = NOW() WHERE id = :targetUserId; COMMIT TRANSACTION; | Coords: [PtStartX=1073;PtStartY=-1716;PtEndX=1498;PtEndY=-1716;]
+21. [Synchronous, Call] Core Auth & Idedntity module, AuthService -> PostgreSQL DB, core backend schema : BEGIN TRANSACTION; UPDATE users SET is_banned = :isBanned, banned_at = NULL WHERE id = :targetUserId; COMMIT TRANSACTION; | Coords: [PtStartX=1073;PtStartY=-1852;PtEndX=1498;PtEndY=-1852;]
+22. [Asynchronous, Call] PostgreSQL DB, core backend schema -> Kafka cache invalidation topic : WAL CDC (Debezium): Publish UserBannedStatusUpdated fat event (user_id, is_banned) | Coords: [PtStartX=1508;PtStartY=-1975;PtEndX=1706;PtEndY=-1975;]
+23. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Auth & Idedntity module, AuthService : SQL query response (1 row updated) | Coords: [PtStartX=1498;PtStartY=-2024;PtEndX=1073;PtEndY=-2024;]
+24. [Synchronous, Call] Core Auth & Idedntity module, AuthService -> Core Auth & Idedntity module, AuthController : return UserResponse dto | Coords: [PtStartX=1063;PtStartY=-2116;PtEndX=861;PtEndY=-2116;]
+25. [Synchronous, Call] Core Auth & Idedntity module, AuthController -> Spring security filter chain : 200 OK {body: JSON UserResponse dto} | Coords: [PtStartX=851;PtStartY=-2200;PtEndX=658;PtEndY=-2200;]
+26. [Synchronous, Call] Spring security filter chain -> API Gateway : 200 OK {body: JSON UserResponse dto} | Coords: [PtStartX=648;PtStartY=-2278;PtEndX=472;PtEndY=-2278;]
+27. [Synchronous, Call] API Gateway -> Frontend (React) : 200 OK {body: JSON UserResponse dto} | Coords: [PtStartX=462;PtStartY=-2351;PtEndX=298;PtEndY=-2351;]
+28. [Synchronous, Call] Frontend (React) -> User (Admin / SuperAdmin) : Displays green "User ban status updated" toast & updates user status badge in management table | Coords: [PtStartX=288;PtStartY=-2435;PtEndX=131;PtEndY=-2435;]

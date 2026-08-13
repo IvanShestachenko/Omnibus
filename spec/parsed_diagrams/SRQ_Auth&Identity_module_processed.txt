@@ -1,0 +1,18 @@
+=== DIAGRAM NAME: Auth module requirements ===
+
+=== REQUIREMENTS ===
+- [Functional] "PUT /api/auth/users/{id}/ban-status" | Description: Authorization:  - Admin for Passenger account bans/unbans - SuperAdmin for Admin/Driver account bans/unbans
+- [Functional] "POST /api/auth/register" | Description: Authorization: Guest
+- [Functional] "PUT /api/auth/me" | Description: Authorization: Passenger
+- [Functional] "GET /api/auth/me" | Description: Authorization: isAuthenticated() (Logged-in user opens their profile)
+- [Functional] "POST /api/auth/login" | Description: Authorization: Guest
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Auth & Identity Module"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "POST /api/auth/register" -> Target: "Auth & Identity Module"
+- Type: [Realisation] | Source: "POST /api/auth/login" -> Target: "Auth & Identity Module"
+- Type: [Realisation] | Source: "PUT /api/auth/users/{id}/ban-status" -> Target: "Auth & Identity Module"
+- Type: [Realisation] | Source: "PUT /api/auth/me" -> Target: "Auth & Identity Module"
+- Type: [Realisation] | Source: "GET /api/auth/me" -> Target: "Auth & Identity Module"
