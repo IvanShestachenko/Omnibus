@@ -63,6 +63,12 @@ public class Payment {
     @Column(name = "paid_at")
     private OffsetDateTime paidAt;
 
+    @Column(name = "refund_transaction_id", unique = true, length = 100)
+    private String refundTransactionId;
+
+    @Column(name = "refunded_at")
+    private OffsetDateTime refundedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -129,10 +135,12 @@ public class Payment {
         errorMessage = requireText(reason, "Cancellation reason", 1000);
     }
 
-    public void refund() {
+    public void refund(String externalRefundId) {
         requireStatus(PaymentStatus.COMPLETED);
+        refundTransactionId = requireText(externalRefundId, "External refund ID", 100);
         status = PaymentStatus.REFUNDED;
         refundedAmount = amount;
+        refundedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
 
     private void requireStatus(PaymentStatus expected) {
@@ -217,6 +225,14 @@ public class Payment {
 
     public OffsetDateTime getPaidAt() {
         return paidAt;
+    }
+
+    public String getRefundTransactionId() {
+        return refundTransactionId;
+    }
+
+    public OffsetDateTime getRefundedAt() {
+        return refundedAt;
     }
 
     public OffsetDateTime getCreatedAt() {

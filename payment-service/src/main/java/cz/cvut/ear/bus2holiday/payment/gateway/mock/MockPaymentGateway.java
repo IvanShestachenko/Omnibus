@@ -3,6 +3,7 @@ package cz.cvut.ear.bus2holiday.payment.gateway.mock;
 import cz.cvut.ear.bus2holiday.payment.gateway.GatewayPaymentResult;
 import cz.cvut.ear.bus2holiday.payment.gateway.GatewayPaymentSession;
 import cz.cvut.ear.bus2holiday.payment.gateway.GatewayPaymentState;
+import cz.cvut.ear.bus2holiday.payment.gateway.GatewayRefundResult;
 import cz.cvut.ear.bus2holiday.payment.gateway.PaymentGateway;
 import cz.cvut.ear.bus2holiday.payment.gateway.PaymentGatewayException;
 
@@ -28,6 +29,7 @@ public class MockPaymentGateway implements PaymentGateway {
 
     private static final String SUCCESS_PREFIX = "mock_pi_success_";
     private static final String DECLINE_PREFIX = "mock_pi_decline_";
+    private static final String REFUND_PREFIX = "mock_re_";
 
     @Override
     public GatewayPaymentSession openSession(
@@ -57,5 +59,22 @@ public class MockPaymentGateway implements PaymentGateway {
             return new GatewayPaymentResult(GatewayPaymentState.DECLINED);
         }
         throw new PaymentGatewayException(PaymentGatewayException.Reason.INVALID_SESSION);
+    }
+
+    @Override
+    public GatewayRefundResult refund(
+            UUID idempotencyKey,
+            String externalTransactionId,
+            BigDecimal amount,
+            String currency) {
+        if (idempotencyKey == null
+                || externalTransactionId == null
+                || !externalTransactionId.startsWith(SUCCESS_PREFIX)
+                || amount == null
+                || amount.signum() <= 0
+                || !"EUR".equals(currency)) {
+            throw new PaymentGatewayException(PaymentGatewayException.Reason.INVALID_SESSION);
+        }
+        return new GatewayRefundResult(REFUND_PREFIX + idempotencyKey);
     }
 }

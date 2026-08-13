@@ -17,6 +17,10 @@ import java.util.UUID;
 
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select payment from Payment payment where payment.id = :paymentId")
+    Optional<Payment> findByIdForUpdate(@Param("paymentId") UUID paymentId);
+
     Optional<Payment> findByPaymentTokenAndUserId(UUID paymentToken, Long userId);
 
     Optional<Payment> findFirstByReservationIdAndStatusIn(

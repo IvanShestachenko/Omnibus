@@ -23,6 +23,17 @@ spring:
       resourceserver:
         jwt:
           public-key-location: ${JWT_PUBLIC_KEY}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      properties:
+        isolation.level: read_committed
+    listener:
+      ack-mode: record
   sql:
     init:
       mode: never
@@ -39,6 +50,11 @@ payment:
     read-timeout: ${CORE_READ_TIMEOUT:3s}
   gateway:
     provider: ${PAYMENT_GATEWAY_PROVIDER:mock}
+  refunds:
+    commands:
+      enabled: ${PAYMENT_REFUND_COMMANDS_ENABLED:false}
+      topic: ${PAYMENT_REFUND_COMMANDS_TOPIC:omnibus.payment-refund-commands}
+      consumer-group-id: ${PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID:omnibus-payment-refund-execution-v1}
 
 management:
   endpoint:
@@ -47,7 +63,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db
+          include: readinessState,db,paymentRefundCommands
         liveness:
           include: livenessState
   health:

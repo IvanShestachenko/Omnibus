@@ -419,9 +419,13 @@ Already implemented:
   dedicated Kafka topic. One shared backend consumer group validates the fat event under a
   reservation row lock and atomically persists an immutable receipt keyed by the Payment Service
   payment ID. Exact Kafka replays return the stored outcome, while separate late, duplicate-charge,
-  or mismatched payments remain fail-closed with a durable refund-required result. The service
-  remains dark until reverse refund compensation and settlement/cancellation serialization are
-  added.
+  or mismatched payments remain fail-closed with a durable refund-required result.
+- **Staged reverse refund lane:** Core now has a durable refund-command table, Debezium routes its
+  full payment facts to a compacted Kafka topic, and Payment Service consumes that topic through one
+  stable shared group with payment-ID idempotency. The migration can seed commands for existing
+  refund-required receipts and deployment explicitly republishes those rows after the `no_data`
+  connector update. No running Core business path creates new commands yet, so late-payment and
+  cancellation/timeout compensation remain the next cutover step and Payment Service stays dark.
 - **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
   from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
   enough to trigger scaling, then verifies that the single Gateway rejects requests above its
