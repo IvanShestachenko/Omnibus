@@ -128,6 +128,30 @@ public class PaymentCompletionReceipt implements Persistable<UUID> {
         return paymentId;
     }
 
+    public Long getReservationId() {
+        return reservationId;
+    }
+
+    public Long getUserId() {
+        return userId;
+    }
+
+    public BigDecimal getAmount() {
+        return amount;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public String getExternalTransactionId() {
+        return externalTransactionId;
+    }
+
+    public OffsetDateTime getPaidAt() {
+        return paidAt;
+    }
+
     @Override
     public UUID getId() {
         return paymentId;

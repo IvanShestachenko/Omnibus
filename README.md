@@ -420,12 +420,13 @@ Already implemented:
   reservation row lock and atomically persists an immutable receipt keyed by the Payment Service
   payment ID. Exact Kafka replays return the stored outcome, while separate late, duplicate-charge,
   or mismatched payments remain fail-closed with a durable refund-required result.
-- **Staged reverse refund lane:** Core now has a durable refund-command table, Debezium routes its
-  full payment facts to a compacted Kafka topic, and Payment Service consumes that topic through one
-  stable shared group with payment-ID idempotency. The migration can seed commands for existing
-  refund-required receipts and deployment explicitly republishes those rows after the `no_data`
-  connector update. No running Core business path creates new commands yet, so late-payment and
-  cancellation/timeout compensation remain the next cutover step and Payment Service stays dark.
+- **Transactional reverse refund lane:** A new refund-required settlement decision writes its
+  immutable receipt and refund command in one Core transaction. Cancelling a reservation with a
+  confirmed Payment Service receipt writes the same durable command before the cancellation can
+  commit. Debezium routes the outbox row to a compacted Kafka topic, and one Payment Service replica
+  executes the provider refund with payment-ID idempotency. Late completion after cancellation or
+  expiration follows the same path. Payment Service remains internal-only while legacy payment and
+  bulk trip-cancellation cutovers are still pending.
 - **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
   from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
   enough to trigger scaling, then verifies that the single Gateway rejects requests above its
