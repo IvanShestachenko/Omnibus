@@ -26,6 +26,9 @@ services:
       CDC_ENABLED: "true"
       CDC_TOPIC: omnibus.cache-invalidation
       CDC_INSTANCE_ID: compose
+      PAYMENT_CDC_ENABLED: "true"
+      PAYMENT_CDC_TOPIC: omnibus.payments
+      PAYMENT_CDC_CONSUMER_GROUP_ID: omnibus-booking-payment-confirmation-v1
       TRIP_SEARCH_CACHE_ENABLED: "true"
       CONSOLE_LOG_STRUCTURED_FORMAT: ecs
     volumes:
@@ -187,6 +190,12 @@ services:
           --config retention.ms=86400000 \
           --config retention.bytes=268435456 \
           --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic omnibus.payments \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete \
+          --config retention.ms=604800000 \
+          --config retention.bytes=268435456 \
+          --config segment.bytes=67108864
         $$topics --create --if-not-exists --topic __debezium-heartbeat.omnibus-cdc \
           --partitions 1 --replication-factor 1 \
           --config cleanup.policy=delete --config retention.ms=3600000
@@ -246,6 +255,8 @@ services:
     restart: "no"
     depends_on:
       app:
+        condition: service_healthy
+      payment-service:
         condition: service_healthy
       debezium-connect:
         condition: service_healthy

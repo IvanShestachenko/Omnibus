@@ -12,6 +12,9 @@ data:
   CDC_ENABLED: "true"
   CDC_TOPIC: omnibus.cache-invalidation
   CDC_HEARTBEAT_TOPIC: __debezium-heartbeat.omnibus-cdc
+  PAYMENT_CDC_ENABLED: "true"
+  PAYMENT_CDC_TOPIC: omnibus.payments
+  PAYMENT_CDC_CONSUMER_GROUP_ID: omnibus-booking-payment-confirmation-v1
   TRIP_SEARCH_CACHE_ENABLED: "true"
   TRIP_SEARCH_CACHE_TTL: 30s
   TRIP_SEARCH_CACHE_MAXIMUM_SIZE: "512"

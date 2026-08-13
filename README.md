@@ -415,6 +415,11 @@ Already implemented:
 - **Dark Payment Service deployment:** The isolated Payment Service runs behind an internal-only
   ClusterIP, uses its own Flyway-managed schema and a mock provider, and can call Core with a
   dedicated service credential. No Gateway or Ingress route exposes it yet.
+- **Asynchronous payment completion:** Debezium routes completed Payment Service rows to a
+  dedicated Kafka topic. One shared backend consumer group validates the fat event under a
+  reservation row lock and applies an idempotent `PENDING` → `CONFIRMED` transition. Late or
+  mismatched payments remain fail-closed and produce a visible refund-required warning stub. The
+  service remains dark until reverse refund compensation and durable payment receipts are added.
 - **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
   from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
   enough to trigger scaling, then verifies that the single Gateway rejects requests above its

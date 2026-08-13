@@ -239,6 +239,13 @@ deploy-k3s:
         --config retention.bytes=268435456 \
         --config segment.bytes=67108864
       kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
+        --create --if-not-exists --topic omnibus.payments \
+        --partitions 1 --replication-factor 1 \
+        --config cleanup.policy=delete \
+        --config retention.ms=604800000 \
+        --config retention.bytes=268435456 \
+        --config segment.bytes=67108864
+      kubectl exec statefulset/kafka -n omnibus -- $kafka_topics \
         --create --if-not-exists --topic __debezium-heartbeat.omnibus-cdc \
         --partitions 1 --replication-factor 1 \
         --config cleanup.policy=delete --config retention.ms=3600000

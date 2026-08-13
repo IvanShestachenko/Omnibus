@@ -13,14 +13,18 @@
   "publication.name": "omnibus_cache_publication",
   "publication.autocreate.mode": "filtered",
   "snapshot.mode": "no_data",
-  "table.include.list": "public\\.(trip|route|route_stop|terminal|bus|user|reservation|reservation_passenger)",
-  "column.include.list": "public\\.(trip|route|route_stop|terminal|bus|reservation|reservation_passenger)\\.id,public\\.user\\.(id|is_banned)",
+  "decimal.handling.mode": "string",
+  "table.include.list": "public\\.(trip|route|route_stop|terminal|bus|user|reservation|reservation_passenger),payment_service\\.payments",
+  "column.include.list": "public\\.(trip|route|route_stop|terminal|bus|reservation|reservation_passenger)\\.id,public\\.user\\.(id|is_banned),payment_service\\.payments\\.(id|reservation_id|user_id|amount|currency|status|external_transaction_id|paid_at)",
   "skip.messages.without.change": "false",
   "include.schema.changes": "false",
   "tombstones.on.delete": "false",
   "heartbeat.interval.ms": "10000",
-  "transforms": "cacheTopic",
+  "transforms": "cacheTopic,paymentTopic",
   "transforms.cacheTopic.type": "org.apache.kafka.connect.transforms.RegexRouter",
   "transforms.cacheTopic.regex": "omnibus-cdc\\.public\\..*",
-  "transforms.cacheTopic.replacement": "omnibus.cache-invalidation"
+  "transforms.cacheTopic.replacement": "omnibus.cache-invalidation",
+  "transforms.paymentTopic.type": "org.apache.kafka.connect.transforms.RegexRouter",
+  "transforms.paymentTopic.regex": "omnibus-cdc\\.payment_service\\.payments",
+  "transforms.paymentTopic.replacement": "omnibus.payments"
 }
