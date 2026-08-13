@@ -1,0 +1,17 @@
+=== DIAGRAM NAME: UserBannedStatus.UPDATED event --> Core (cache invalidation) ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Core Caffeine cache, bannedUsers map (Type: Sequence) | Position: [Left=482;Top=50;Right=587;Bottom=492;]
+- Core Caffeine cache & invalidation module (Type: Sequence) | Position: [Left=266;Top=50;Right=379;Bottom=492;]
+- Kafka cache invalidation topic (Type: Sequence) | Position: [Left=76;Top=50;Right=166;Bottom=492;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+
+=== NOTES ===
+- Content: "Debezium PostgreSQL connector is configured via 'column.include.list' to emit only lightweight {id, is_banned} fields on 'users' table WAL mutations. The Caffeine consumer listens exclusively to UPDATE operations on users.is_banned to update the Map&lt;Long userId, Boolean isBanned&gt; entry." | Attached To: [Message (Consume Debezium CDC WAL event (table: 'users', operation: 'u', payload: {id, is_banned})]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Core Caffeine cache & invalidation module -> Kafka cache invalidation topic : poll next single record | Coords: [PtStartX=317;PtStartY=-158;PtEndX=126;PtEndY=-158;]
+2. [Synchronous, Call] Kafka cache invalidation topic -> Core Caffeine cache & invalidation module : Consume Debezium CDC WAL event (table: 'users', operation: 'u', payload: {id, is_banned} | Coords: [PtStartX=126;PtStartY=-230;PtEndX=317;PtEndY=-230;]
+3. [Synchronous, Call] Core Caffeine cache & invalidation module -> Core Caffeine cache, bannedUsers map : Update isBanned status in bannedUsers map by userId | Coords: [PtStartX=327;PtStartY=-372;PtEndX=529;PtEndY=-372;]
+4. [Synchronous, Call] Core Caffeine cache & invalidation module -> Kafka cache invalidation topic : Acknowledge & Commit offset | Coords: [PtStartX=317;PtStartY=-454;PtEndX=126;PtEndY=-454;]

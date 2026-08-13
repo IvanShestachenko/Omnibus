@@ -1,0 +1,21 @@
+=== DIAGRAM NAME: RouteStop.UPDATED event --> Core (cache invalidation) ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Core caffeine cache, RouteStops map, indexed by terminal_id (Type: Sequence) | Position: [Left=570;Top=50;Right=701;Bottom=901;]
+- Kafka cache invalidation topic (Type: Sequence) | Position: [Left=79;Top=50;Right=168;Bottom=901;]
+- Core caffeine cache, RouteStops map, indexed by route_id (Type: Sequence) | Position: [Left=832;Top=50;Right=949;Bottom=901;]
+- Core Caffeine cache & invalidation module (Type: Sequence) | Position: [Left=314;Top=50;Right=425;Bottom=901;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: operation == CREATE OR operation == DELETE OR operation == UPDATE) | Position: [Left=290;Top=296;Right=999;Bottom=751;]
+
+=== NOTES ===
+- Content: "Both 'byTerminalId' and 'byRouteId' maps hold shared references to the exact same RouteStopCacheDto objects in memory. Because foreign keys 'terminal_id' and 'route_id' are enforced as immutable (@Column(updatable=false) in JPA &amp; DB constraints), an UPDATE operation never changes index keys. Updating the DTO entry in 'byTerminalId' is sufficient to update the state across both indexes.  For list-valued maps, a two-stage lookup is used: first O(1) by foreign key (terminal_id / route_id), then by the record's own primary key (id) within the list." | Attached To: [Message (Update flat routeStop DTO in byTerminalId list (in-place replacement of changed column values by routeStop id))]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Core Caffeine cache & invalidation module -> Kafka cache invalidation topic : poll next single record | Coords: [PtStartX=364;PtStartY=-164;PtEndX=128;PtEndY=-164;]
+2. [Synchronous, Call] Kafka cache invalidation topic -> Core Caffeine cache & invalidation module : Consume Debezium CDC WAL event (table: 'route_stop', operation: 'c/u/d', payload: row snapshot) | Coords: [PtStartX=128;PtStartY=-257;PtEndX=364;PtEndY=-257;]
+3. [Synchronous, Call] Core Caffeine cache & invalidation module -> Core caffeine cache, RouteStops map, indexed by terminal_id : Update flat routeStop DTO in byTerminalId list (in-place replacement of changed column values by routeStop id) | Coords: [PtStartX=374;PtStartY=-436;PtEndX=630;PtEndY=-436;]
+4. [Synchronous, Call] Core Caffeine cache & invalidation module -> Core caffeine cache, RouteStops map, indexed by terminal_id : Add new DTO reference to / Remove reference from byTerminalId list | Coords: [PtStartX=374;PtStartY=-634;PtEndX=630;PtEndY=-634;]
+5. [Synchronous, Call] Core Caffeine cache & invalidation module -> Core caffeine cache, RouteStops map, indexed by route_id : Add new DTO reference to / Remove reference from byRouteId list | Coords: [PtStartX=374;PtStartY=-711;PtEndX=885;PtEndY=-711;]
+6. [Synchronous, Call] Core Caffeine cache & invalidation module -> Kafka cache invalidation topic : Acknowledge & Commit offset | Coords: [PtStartX=364;PtStartY=-830;PtEndX=128;PtEndY=-830;]
