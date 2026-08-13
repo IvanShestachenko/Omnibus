@@ -133,7 +133,8 @@ nss/
 
 ### Option A — Docker Compose (Recommended)
 
-Starts PostgreSQL, single-node Kafka, Debezium Connect, and the Spring Boot app in one command:
+Starts PostgreSQL, single-node Kafka, Debezium Connect, the Core Backend, and the dark Payment
+Service in one command:
 
 ```bash
 mkdir -p .local/keys
@@ -149,10 +150,12 @@ POSTGRES_USER=app
 POSTGRES_PASSWORD=replace-with-a-random-local-password
 JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
 JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
+INTERNAL_SYSTEM_TOKEN=replace-with-at-least-32-random-characters
 EOF
 
 docker compose up --build
 # Backend: http://localhost:8080
+# Payment Service (direct local access only): http://localhost:8082
 ```
 
 The `.env` and `.local/` paths are ignored by Git. Compose mounts the PEM files as
@@ -206,18 +209,18 @@ npm run dev
 
 ### Option C — GitLab CI and k3s Deployment
 
-The repository's production path builds separate backend and API Gateway images in GitLab CI,
-tags both Deployments with the exact commit SHA, and applies the manifests in `k8s/` to the
-single-node k3s environment. Traefik exposes only `/api` through the Gateway; the backend remains
-an internal ClusterIP service. The frontend pipeline independently lints, audits, and builds the
+The repository's production path builds separate backend, Payment Service, and API Gateway images
+in GitLab CI, tags all Deployments with the exact commit SHA, and applies the manifests in `k8s/`
+to the single-node k3s environment. Traefik exposes only `/api` through the Gateway; the backend
+and Payment Service remain internal ClusterIP services. The frontend pipeline independently lints, audits, and builds the
 Vite client; the live client is hosted on Vercel. Set the required `VITE_API_BASE_URL` Vercel
 project environment variable to the public Gateway API URL (including `/api`). Direct production
 builds fail instead of silently targeting the frontend origin when this value is missing.
 Merge-request CI uses a non-routable `.invalid` URL only to validate the build; set an
 unprotected, environment-scoped GitLab variable if its frontend artifact will be deployed.
 
-The deploy job requires protected GitLab variables for kubeconfig, database
-credentials, both base64-encoded RSA PEM files, the ingress hostname, and the
+The deploy job requires protected GitLab variables for kubeconfig, database credentials, an
+internal service token, both base64-encoded RSA PEM files, the ingress hostname, and the
 cert-manager ClusterIssuer. It validates every required value before changing the
 cluster. See [Operations](docs/OPERATIONS.md) for the complete variable list,
 rollout procedure, backup, rollback, and key rotation.
@@ -390,10 +393,11 @@ rollout procedure, backup, rollback, and key rotation.
 
 ![Component Diagram - microservices, Caffeine in-memory cache](Component%20Diagram%20-%20microservices,%20Caffeine%20in-memory%20cache.jpg)
 
-The current deployable system is a Spring Boot modular monolith behind a Spring Cloud API
-Gateway, with a React SPA, PostgreSQL, RS256 authentication, bounded in-memory Gateway rate-limit
-state, and manifests for a single-node k3s deployment. The diagram is the target architecture;
-the Trip Search → Caffeine → Debezium/Kafka vertical slice is now executable in Compose and k3s.
+The current deployable system is a Spring Boot modular Core behind a Spring Cloud API Gateway plus
+an internal-only Payment Service, with a React SPA, PostgreSQL, RS256 authentication, bounded
+in-memory Gateway rate-limit state, and manifests for a single-node k3s deployment. The diagram is
+the target architecture; the Trip Search → Caffeine → Debezium/Kafka vertical slice is executable
+in Compose and k3s, while Payment traffic is not routed publicly yet.
 
 Already implemented:
 
@@ -408,6 +412,9 @@ Already implemented:
   topic, and a unique consumer group per pod makes every replica invalidate its local copy.
 - **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
+- **Dark Payment Service deployment:** The isolated Payment Service runs behind an internal-only
+  ClusterIP, uses its own Flyway-managed schema and a mock provider, and can call Core with a
+  dedicated service credential. No Gateway or Ingress route exposes it yet.
 - **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
   from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
   enough to trigger scaling, then verifies that the single Gateway rejects requests above its

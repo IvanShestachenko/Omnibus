@@ -25,7 +25,7 @@ USER 10001:10001
 EXPOSE 8080
 
 HEALTHCHECK --start-period=30s --interval=30s --timeout=3s --retries=3 \
-    CMD ["curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/actuator/health"]
+    CMD ["curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/actuator/health/liveness"]
 
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["java", "-jar", "app.jar"]

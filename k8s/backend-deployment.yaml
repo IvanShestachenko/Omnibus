@@ -18,6 +18,8 @@ spec:
     metadata:
       labels:
         app: backend
+      annotations:
+        omnibus.cvut.cz/internal-auth-sha256: "${INTERNAL_SYSTEM_TOKEN_SHA256}"
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
@@ -53,7 +55,6 @@ spec:
                 secretKeyRef:
                   name: omnibus-internal-auth-secret
                   key: token
-                  optional: true
             - name: CDC_INSTANCE_ID
               valueFrom:
                 fieldRef:

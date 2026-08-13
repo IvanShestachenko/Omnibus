@@ -181,6 +181,7 @@ deploy-k3s:
       : "${DB_PASSWORD:?DB_PASSWORD is required}"
       : "${JWT_PRIVATE_KEY_B64:?JWT_PRIVATE_KEY_B64 is required}"
       : "${JWT_PUBLIC_KEY_B64:?JWT_PUBLIC_KEY_B64 is required}"
+      : "${INTERNAL_SYSTEM_TOKEN:?INTERNAL_SYSTEM_TOKEN is required}"
       : "${INGRESS_HOST:?INGRESS_HOST is required}"
       : "${TLS_CLUSTER_ISSUER:?TLS_CLUSTER_ISSUER is required}"
       : "${CI_REGISTRY:?CI_REGISTRY is required}"
@@ -188,6 +189,13 @@ deploy-k3s:
       : "${CI_REGISTRY_USER:?CI_REGISTRY_USER is required}"
       : "${CI_REGISTRY_PASSWORD:?CI_REGISTRY_PASSWORD is required}"
       : "${CI_COMMIT_SHA:?CI_COMMIT_SHA is required}"
+
+      if [ "${#INTERNAL_SYSTEM_TOKEN}" -lt 32 ]; then
+        printf '%s\n' 'INTERNAL_SYSTEM_TOKEN must contain at least 32 characters' >&2
+        exit 1
+      fi
+      INTERNAL_SYSTEM_TOKEN_SHA256="$(printf '%s' "$INTERNAL_SYSTEM_TOKEN" | sha256sum | cut -d ' ' -f 1)"
+      export INTERNAL_SYSTEM_TOKEN_SHA256
 
       printf '%s' "$JWT_PRIVATE_KEY_B64" | base64 -d >/dev/null
       printf '%s' "$JWT_PUBLIC_KEY_B64" | base64 -d >/dev/null
@@ -212,7 +220,11 @@ deploy-k3s:
         <k8s/db-secret.template.yaml | kubectl apply -f -
       envsubst '${JWT_PRIVATE_KEY_B64} ${JWT_PUBLIC_KEY_B64}' \
         <k8s/jwt-secret.template.yaml | kubectl apply -f -
+      kubectl create secret generic omnibus-internal-auth-secret \
+        --from-literal=token="$INTERNAL_SYSTEM_TOKEN" \
+        -n omnibus --dry-run=client -o yaml | kubectl apply -f -
       kubectl apply -f k8s/backend-config.yaml
+      kubectl apply -f k8s/payment-service-config.yaml
       kubectl apply -f k8s/postgres-statefulset.yaml
       kubectl apply -f k8s/kafka.yaml
       kubectl rollout status statefulset/postgres -n omnibus --timeout=180s
@@ -236,9 +248,19 @@ deploy-k3s:
           --partitions 1 --replication-factor 1 --config cleanup.policy=compact
       done
 
-      envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA}' \
+      envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA} ${INTERNAL_SYSTEM_TOKEN_SHA256}' \
         <k8s/backend-deployment.yaml | kubectl apply -f -
       kubectl rollout status deployment/backend -n omnibus --timeout=300s
+
+      envsubst '${CI_REGISTRY_IMAGE} ${CI_COMMIT_SHA} ${INTERNAL_SYSTEM_TOKEN_SHA256}' \
+        <k8s/payment-service-deployment.yaml | kubectl apply -f -
+      kubectl rollout status deployment/payment-service -n omnibus --timeout=300s
+      kubectl exec deployment/payment-service -n omnibus -- sh -ec '
+        status="$(curl --silent --output /dev/null --write-out "%{http_code}" \
+          --header "Authorization: Bearer $INTERNAL_SYSTEM_TOKEN" \
+          http://backend:8080/api/booking/internal/reservations/9223372036854775807)"
+        [ "$status" = 404 ]
+      '
 
       kubectl create configmap omnibus-debezium-connector \
         --from-file=omnibus-postgres-connector.json=deploy/debezium/omnibus-postgres-connector.json \
