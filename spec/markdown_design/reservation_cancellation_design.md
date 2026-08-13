@@ -2,6 +2,11 @@
 
 This document specifies the technical design, business constraints, state machine transitions, and notification handling for reservation cancellations within the Omnibus system.
 
+> **Target-state design.** The refund and notification consumers described below are not all part
+> of the current deployable system. Core currently records refund-required payment outcomes but
+> does not yet send a durable refund command to Payment Service. See `docs/OPERATIONS.md` for the
+> implemented behavior.
+
 ---
 
 ## 1. State Machine & Transition Rules
@@ -122,4 +127,3 @@ When `status == 'CANCELLED'`, the worker inspects `event.cancel_reason` and disp
 - **`ADMIN_MANUAL_CANCEL`** $\rightarrow$ Brevo Template: `cancellation_admin_manual`
 - **`TRIP_CANCELLED_CONFIRMED`** $\rightarrow$ Brevo Template: `cancellation_trip_confirmed`
 - **`TRIP_CANCELLED_DURING_PAYMENT`** $\rightarrow$ Brevo Template: `cancellation_trip_during_payment`
-

@@ -150,10 +150,25 @@ traffic resumes.
 
 For a completed payment, Core locks the reservation row and validates owner, amount, and currency.
 A `PENDING` reservation is changed to `CONFIRMED` only while its trip is `SCHEDULED` or
-`IN_PROGRESS`. Re-delivery after a database commit is an idempotent no-op for `CONFIRMED` or
-`COMPLETED`. An expired, timed-out, cancelled, missing, or mismatched reservation is never
-resurrected. A payment arriving after trip cancellation also cancels a still-pending reservation
-with `TRIP_CANCELLED_DURING_PAYMENT`.
+`IN_PROGRESS`. In the same Core database transaction, the consumer inserts an immutable
+`payment_completion_receipt` keyed by the Payment Service `payment_id`. It stores the safe payment
+facts and the terminal `CONFIRMED` or `REFUND_REQUIRED` outcome. There is deliberately no foreign
+key to a reservation or user: a completed payment for a missing or deleted reservation must still
+leave durable financial evidence.
+
+Only the same `payment_id` with the same reservation, user, amount, currency, provider transaction,
+and payment timestamp is a replay. It returns the stored outcome without applying reservation rules
+again. Reusing a payment ID with different facts is treated as a contract-integrity failure and is
+not acknowledged. A `CONFIRMED` or `COMPLETED` reservation without that payment's receipt is not
+assumed to be a replay: the new payment is recorded as `REFUND_REQUIRED`. This distinguishes Kafka
+redelivery from a separate second charge. Database constraints also prevent two confirmed receipts
+for one reservation and one provider transaction appearing under two payment IDs.
+
+An expired, timed-out, cancelled, missing, or mismatched reservation is never resurrected, but its
+valid completed-payment event still receives a durable refund-required receipt. A payment arriving
+after trip cancellation also cancels a still-pending reservation with
+`TRIP_CANCELLED_DURING_PAYMENT`. If the Core transaction fails, both the reservation change and
+receipt roll back before the Kafka offset can advance.
 
 Kafka delivery is at least once, not exactly once. The record listener commits its offset only
 after the Core transaction returns. A malformed contract record is retried indefinitely and blocks
@@ -163,18 +178,29 @@ without creating a restart loop. A later successful retry restores readiness. A 
 cannot be applied is acknowledged after emitting a structured `payment_refund_required` warning.
 Business outcome logs are written only after the Core transaction commits.
 
-The refund warning is an intentional teaching stub. Before Payment Service can be routed publicly,
-the system must add a durable cancellation/timeout → refund path back to Payment Service, serialize
-trip cancellation with settlement, and either disable the legacy Core payment endpoint or persist
-an applied payment ID/inbox. Without that receipt, an already `CONFIRMED` reservation proves only
-that some matching payment was applied; it cannot distinguish redelivery from a separate second
-charge. A durable refund command/outbox and a dead-letter/alert workflow are therefore cutover
-requirements, not guarantees supplied by this slice.
+The refund warning is still an intentional teaching stub. Before Payment Service can be routed
+publicly, the system must add a durable cancellation/timeout → refund path back to Payment Service,
+serialize trip cancellation with settlement, and disable the legacy Core payment endpoint. A
+durable refund command/outbox and a dead-letter/alert workflow are therefore cutover requirements,
+not guarantees supplied by this slice.
 
 The connector keeps `snapshot.mode=no_data`. This rollout is safe because Payment Service is still
 dark and the connector is enabled before the future Gateway route. If a database already contains
-legitimate `COMPLETED` rows from manual dark-service calls, do not expose the route; backfill those
-payments first because updating the connector will not snapshot them.
+legitimate `COMPLETED` rows from manual dark-service calls, do not expose the route; reconcile or
+backfill them first. Rows already consumed by the pre-receipt consumer have advanced the shared
+group offset and may have confirmed reservations without receipts. Replaying such a payment through
+the new consumer intentionally records `reservation_already_settled_without_receipt`; an operator
+must verify the original charge before deciding whether to adopt it or refund it.
+
+Do not roll Core back to a version that predates settlement receipts while Payment Service can
+complete payments. That consumer can confirm a reservation without recording its payment ID. If
+such a rollback happens during dark-service testing, stop payment traffic and audit or backfill the
+completed Payment Service rows before restoring the route.
+
+The same restriction applies to this migration's rolling-deployment window: old and new backend
+pods briefly share the payment consumer group. Keep Payment Service dark with no completed-payment
+backlog until every backend pod runs the receipt-aware consumer. Before a future public deployment,
+use a two-step rollout that finishes the backend update before enabling payment completion traffic.
 
 Useful payment diagnostics:
 
@@ -185,6 +211,8 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning
 docker compose logs --no-log-prefix app | jq -c \
   'select(.event.action == "payment_reservation_confirmed" or .event.action == "payment_refund_required")'
+docker compose exec postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT payment_id, reservation_id, outcome, reason, processed_at FROM payment_completion_receipt ORDER BY processed_at DESC LIMIT 20"'
 curl --fail --silent http://localhost:8080/actuator/health/paymentCdc | jq
 ```
 

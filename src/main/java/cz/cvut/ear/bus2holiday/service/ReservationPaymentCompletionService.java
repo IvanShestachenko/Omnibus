@@ -1,9 +1,12 @@
 package cz.cvut.ear.bus2holiday.service;
 
+import cz.cvut.ear.bus2holiday.dao.PaymentCompletionReceiptRepository;
 import cz.cvut.ear.bus2holiday.dao.ReservationRepository;
 import cz.cvut.ear.bus2holiday.messaging.payment.PaymentCompletedEvent;
+import cz.cvut.ear.bus2holiday.model.PaymentCompletionReceipt;
 import cz.cvut.ear.bus2holiday.model.Reservation;
 import cz.cvut.ear.bus2holiday.model.enums.CancelReason;
+import cz.cvut.ear.bus2holiday.model.enums.PaymentCompletionOutcome;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 import cz.cvut.ear.bus2holiday.model.enums.TripStatus;
 
@@ -20,55 +23,85 @@ public class ReservationPaymentCompletionService {
             EnumSet.of(TripStatus.SCHEDULED, TripStatus.IN_PROGRESS);
 
     private final ReservationRepository reservationRepository;
+    private final PaymentCompletionReceiptRepository receiptRepository;
 
-    public ReservationPaymentCompletionService(ReservationRepository reservationRepository) {
+    public ReservationPaymentCompletionService(
+            ReservationRepository reservationRepository,
+            PaymentCompletionReceiptRepository receiptRepository) {
         this.reservationRepository = reservationRepository;
+        this.receiptRepository = receiptRepository;
     }
 
     @Transactional
     public Result apply(PaymentCompletedEvent payment) {
+        PaymentCompletionReceipt existing =
+                receiptRepository.findById(payment.paymentId()).orElse(null);
+        if (existing != null) {
+            if (!existing.matches(payment)) {
+                throw new IllegalStateException(
+                        "Payment CDC identity conflict for payment " + payment.paymentId());
+            }
+            return Result.replayed(existing);
+        }
+
         Reservation reservation =
                 reservationRepository.findByIdForUpdate(payment.reservationId()).orElse(null);
         if (reservation == null) {
-            return Result.refundRequired("reservation_not_found", null, null);
+            return record(
+                    payment,
+                    Result.refundRequired("reservation_not_found", null, null));
         }
 
         if (!matchesReservation(payment, reservation)) {
-            return Result.refundRequired(
-                    "payment_reservation_mismatch",
-                    reservation.getStatus(),
-                    reservation.getTrip().getStatus());
+            return record(
+                    payment,
+                    Result.refundRequired(
+                            "payment_reservation_mismatch",
+                            reservation.getStatus(),
+                            reservation.getTrip().getStatus()));
         }
 
         ReservationStatus reservationStatus = reservation.getStatus();
         if (reservationStatus == ReservationStatus.CONFIRMED
                 || reservationStatus == ReservationStatus.COMPLETED) {
-            return Result.duplicate(
-                    reservationStatus,
-                    reservation.getTrip().getStatus());
+            String reason =
+                    receiptRepository.existsByReservationIdAndOutcome(
+                                    payment.reservationId(), PaymentCompletionOutcome.CONFIRMED)
+                            ? "reservation_already_paid"
+                            : "reservation_already_settled_without_receipt";
+            return record(
+                    payment,
+                    Result.refundRequired(
+                            reason,
+                            reservationStatus,
+                            reservation.getTrip().getStatus()));
         }
 
         if (reservationStatus != ReservationStatus.PENDING) {
-            return Result.refundRequired(
-                    "reservation_not_payable",
-                    reservationStatus,
-                    reservation.getTrip().getStatus());
+            return record(
+                    payment,
+                    Result.refundRequired(
+                            "reservation_not_payable",
+                            reservationStatus,
+                            reservation.getTrip().getStatus()));
         }
 
         TripStatus tripStatus = reservation.getTrip().getStatus();
         if (CONFIRMABLE_TRIP_STATUSES.contains(tripStatus)) {
             reservation.setStatus(ReservationStatus.CONFIRMED);
-            return Result.confirmed(tripStatus);
+            return record(payment, Result.confirmed(tripStatus));
         }
 
         if (tripStatus == TripStatus.CANCELLED) {
             reservation.setStatus(ReservationStatus.CANCELLED);
             reservation.setCancelReason(CancelReason.TRIP_CANCELLED_DURING_PAYMENT);
         }
-        return Result.refundRequired(
-                "trip_not_payable",
-                reservation.getStatus(),
-                tripStatus);
+        return record(
+                payment,
+                Result.refundRequired(
+                        "trip_not_payable",
+                        reservation.getStatus(),
+                        tripStatus));
     }
 
     private boolean matchesReservation(
@@ -78,29 +111,33 @@ public class ReservationPaymentCompletionService {
                 && reservation.getCurrency().equals(payment.currency());
     }
 
-    public enum Outcome {
-        CONFIRMED,
-        DUPLICATE,
-        REFUND_REQUIRED
+    private Result record(PaymentCompletedEvent payment, Result result) {
+        PaymentCompletionReceipt receipt =
+                result.outcome() == PaymentCompletionOutcome.CONFIRMED
+                        ? PaymentCompletionReceipt.confirmed(payment, result.tripStatus())
+                        : PaymentCompletionReceipt.refundRequired(
+                                payment,
+                                result.reason(),
+                                result.reservationStatus(),
+                                result.tripStatus());
+        receiptRepository.save(receipt);
+        return result;
     }
 
     public record Result(
-            Outcome outcome,
+            PaymentCompletionOutcome outcome,
             String reason,
             ReservationStatus reservationStatus,
-            TripStatus tripStatus) {
+            TripStatus tripStatus,
+            boolean replayed) {
 
         private static Result confirmed(TripStatus tripStatus) {
             return new Result(
-                    Outcome.CONFIRMED,
+                    PaymentCompletionOutcome.CONFIRMED,
                     null,
                     ReservationStatus.CONFIRMED,
-                    tripStatus);
-        }
-
-        private static Result duplicate(
-                ReservationStatus reservationStatus, TripStatus tripStatus) {
-            return new Result(Outcome.DUPLICATE, null, reservationStatus, tripStatus);
+                    tripStatus,
+                    false);
         }
 
         private static Result refundRequired(
@@ -108,10 +145,20 @@ public class ReservationPaymentCompletionService {
                 ReservationStatus reservationStatus,
                 TripStatus tripStatus) {
             return new Result(
-                    Outcome.REFUND_REQUIRED,
+                    PaymentCompletionOutcome.REFUND_REQUIRED,
                     reason,
                     reservationStatus,
-                    tripStatus);
+                    tripStatus,
+                    false);
+        }
+
+        private static Result replayed(PaymentCompletionReceipt receipt) {
+            return new Result(
+                    receipt.getOutcome(),
+                    receipt.getReason(),
+                    receipt.getReservationStatus(),
+                    receipt.getTripStatus(),
+                    true);
         }
     }
 }
