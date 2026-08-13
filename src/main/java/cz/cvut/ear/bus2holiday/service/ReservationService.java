@@ -9,6 +9,7 @@ import cz.cvut.ear.bus2holiday.exception.ForbiddenException;
 import cz.cvut.ear.bus2holiday.exception.ReservationNotFoundException;
 import cz.cvut.ear.bus2holiday.exception.SeatUnavailableException;
 import cz.cvut.ear.bus2holiday.model.*;
+import cz.cvut.ear.bus2holiday.model.enums.CancelReason;
 import cz.cvut.ear.bus2holiday.model.enums.PaymentStatus;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 
@@ -37,6 +38,7 @@ public class ReservationService {
     private final UserRepository userRepo;
     private final RouteStopRepository routeStopRepo;
     private final PaymentRepository paymentRepo;
+    private final PaymentRefundCommandService refundCommandService;
 
     public ReservationService(
             ReservationRepository reservationRepo,
@@ -44,13 +46,15 @@ public class ReservationService {
             TripRepository tripRepo,
             UserRepository userRepo,
             RouteStopRepository routeStopRepo,
-            PaymentRepository paymentRepo) {
+            PaymentRepository paymentRepo,
+            PaymentRefundCommandService refundCommandService) {
         this.reservationRepo = reservationRepo;
         this.passengerRepo = passengerRepo;
         this.tripRepo = tripRepo;
         this.userRepo = userRepo;
         this.routeStopRepo = routeStopRepo;
         this.paymentRepo = paymentRepo;
+        this.refundCommandService = refundCommandService;
     }
 
     @Transactional
@@ -201,6 +205,7 @@ public class ReservationService {
         }
 
         if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+            refundCommandService.enqueueAfterCancellation(reservationId);
             return;
         }
 
@@ -223,7 +228,9 @@ public class ReservationService {
 
         cancelOrRefundPayments(reservationId);
         reservation.setStatus(ReservationStatus.CANCELLED);
+        reservation.setCancelReason(CancelReason.USER_INITIATED);
         reservationRepo.save(reservation);
+        refundCommandService.enqueueAfterCancellation(reservationId);
     }
 
     private void validateTravelSegment(

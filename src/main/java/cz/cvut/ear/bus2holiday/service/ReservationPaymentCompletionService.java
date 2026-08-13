@@ -24,12 +24,15 @@ public class ReservationPaymentCompletionService {
 
     private final ReservationRepository reservationRepository;
     private final PaymentCompletionReceiptRepository receiptRepository;
+    private final PaymentRefundCommandService refundCommandService;
 
     public ReservationPaymentCompletionService(
             ReservationRepository reservationRepository,
-            PaymentCompletionReceiptRepository receiptRepository) {
+            PaymentCompletionReceiptRepository receiptRepository,
+            PaymentRefundCommandService refundCommandService) {
         this.reservationRepository = reservationRepository;
         this.receiptRepository = receiptRepository;
+        this.refundCommandService = refundCommandService;
     }
 
     @Transactional
@@ -40,6 +43,9 @@ public class ReservationPaymentCompletionService {
             if (!existing.matches(payment)) {
                 throw new IllegalStateException(
                         "Payment CDC identity conflict for payment " + payment.paymentId());
+            }
+            if (existing.getOutcome() == PaymentCompletionOutcome.REFUND_REQUIRED) {
+                refundCommandService.enqueueRefundRequired(existing);
             }
             return Result.replayed(existing);
         }
@@ -121,6 +127,9 @@ public class ReservationPaymentCompletionService {
                                 result.reservationStatus(),
                                 result.tripStatus());
         receiptRepository.save(receipt);
+        if (result.outcome() == PaymentCompletionOutcome.REFUND_REQUIRED) {
+            refundCommandService.enqueueRefundRequired(receipt);
+        }
         return result;
     }
 

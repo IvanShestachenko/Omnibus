@@ -183,12 +183,13 @@ without creating a restart loop. A later successful retry restores readiness. A 
 cannot be applied is acknowledged after emitting a structured `payment_refund_required` warning.
 Business outcome logs are written only after the Core transaction commits.
 
-The refund warning is no longer the only durable evidence: the migration can reconstruct a refund
-command for existing `REFUND_REQUIRED` receipts. However, no running Core call site creates a new
-command yet. Before Payment Service can be routed publicly, the next slice must write the command in
-the same transaction as a new refund-required receipt or a post-settlement cancellation/timeout,
-serialize trip cancellation with settlement, and disable the legacy Core payment endpoint. A
-dead-letter/alert workflow is also still a cutover requirement.
+The refund warning is not the only durable evidence. Every new `REFUND_REQUIRED` receipt and its
+refund command are written in the same Core transaction. Replaying an older `REFUND_REQUIRED`
+receipt repairs a missing command. User cancellation also writes a command when the reservation has
+a confirmed Payment Service receipt. Before Payment Service can be routed publicly, bulk trip
+cancellation must
+be serialized with settlement, the legacy Core payment endpoint must be disabled, and an operator
+workflow for poison refund commands must be added.
 
 The connector keeps `snapshot.mode=no_data`. This rollout is safe because Payment Service is still
 dark and the connector is enabled before the future Gateway route. If a database already contains
@@ -208,7 +209,7 @@ pods briefly share the payment consumer group. Keep Payment Service dark with no
 backlog until every backend pod runs the receipt-aware consumer. Before a future public deployment,
 use a two-step rollout that finishes the backend update before enabling payment completion traffic.
 
-## Refund command CDC flow (staged)
+## Refund command CDC flow
 
 `payment_refund_command` is an append-only Core outbox keyed by the Payment Service `payment_id`.
 Each row carries the reservation and user IDs, exact amount and currency, provider transaction ID,
@@ -249,13 +250,20 @@ Service idempotency prevent a second provider refund. Run the same statement man
 restoring commands from backup or after any deployment that may have created rows while the table
 was absent from the connector publication.
 
-On a clean installation the topic remains idle because this slice has no live Core producer. On an
-upgrade, migration-backfilled rows can be replayed and handled. Rolling Payment Service back to a
-version without the consumer leaves the compacted commands in Kafka; restoring the new version with
-the same group resumes from its committed offset. Rolling the connector back stops publication but
-does not remove Core rows; after restoring the route, rerun the update above. Do not enable public
-payment traffic until the next slice adds transactional command creation to every required Core
-business path.
+On a clean installation, a settlement decision that cannot confirm its reservation writes a
+`REFUND_REQUIRED` receipt and command atomically. Cancelling a reservation after its Payment Service
+payment was confirmed writes a command in the cancellation transaction. If cancellation or
+expiration wins the reservation-row race first, the later completed-payment event sees the terminal
+state and creates the same durable compensation. Replays verify immutable payment facts and repair
+a missing command without creating a second one; the first reason remains audit context.
+
+On an upgrade, migration-backfilled rows can also be replayed and handled. Rolling Payment Service
+back to a version without the consumer leaves the compacted commands in Kafka; restoring the new
+version with the same group resumes from its committed offset. Rolling the connector back stops
+publication but does not remove Core rows; after restoring the route, rerun the update above.
+Payment Service must remain dark during mixed-version Core rollout, and public payment traffic stays
+disabled until the legacy payment path, bulk trip cancellation, and poison-command workflow are
+cut over.
 
 Useful refund diagnostics:
 
