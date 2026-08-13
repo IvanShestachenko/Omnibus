@@ -1,0 +1,37 @@
+=== DIAGRAM NAME: Reservation.CANCELLED event --> Notifications ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- PostgreSQL DB: core backend schema (Type: Sequence) | Position: [Left=888;Top=50;Right=978;Bottom=1794;]
+- Core Booking module (Type: Sequence) | Position: [Left=678;Top=50;Right=796;Bottom=1794;]
+- Kafka reservations topic (Type: Sequence) | Position: [Left=279;Top=50;Right=367;Bottom=1794;]
+- Notifications service (Type: Sequence) | Position: [Left=469;Top=50;Right=560;Bottom=1794;]
+- Brevo SMTP Server (Type: Sequence) | Position: [Left=1086;Top=50;Right=1175;Bottom=1794;]
+- Kafka reservations DLT topic (Type: Sequence) | Position: [Left=92;Top=50;Right=184;Bottom=1794;]
+- User (Email box) (Type: Actor) | Position: [Left=1292;Top=50;Right=1383;Bottom=1794;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: Unnamed/Generic Fragment) | Position: [Left=449;Top=745;Right=1383;Bottom=1560;]
+- Frame (Conditions: SMTP processing success OR SMTP-side error occurs) | Position: [Left=473;Top=1090;Right=1358;Bottom=1532;]
+
+=== NOTES ===
+- Content: "The polled batch from reservations topic may contain a mix of different event statuses (CONFIRMED, CANCELLED) processed in the same loop. This diagram displays only the CANCELLED execution path (sending cancellation email)." | Attached To: [Message (poll next batch of events), Message (Consume BATCH of ReservationUpdated events (status: CANCELLED))]
+- Content: "Notifications service inspects event.cancel_reason to select matching Brevo template ID:  1. USER_INITIATED -&gt; cancellation_user_initiated |  2. ADMIN_MANUAL_CANCEL -&gt; cancellation_admin_manual |  3. TRIP_CANCELLED_CONFIRMED -&gt; cancellation_trip_confirmed |  4. TRIP_CANCELLED_DURING_PAYMENT -&gt; cancellation_trip_during_payment." | Attached To: [Message (POST /v3/smtp/email Body: (to: dto.userEmail, template: cancellation_<cancel_reason>, data: {dto.bookingReference, dto.cancelReason, dto.departureDatetime, dto.originTerminalName, dto.targetTerminalName})), Message (Form email with consumed cancellation template and data)]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Notifications service -> Kafka reservations topic : poll next batch of events | Coords: [PtStartX=509;PtStartY=-167;PtEndX=328;PtEndY=-167;]
+2. [Synchronous, Call] Kafka reservations topic -> Notifications service : Consume BATCH of ReservationUpdated events (status: CANCELLED) | Coords: [PtStartX=328;PtStartY=-227;PtEndX=509;PtEndY=-227;]
+3. [Synchronous, Call] Notifications service -> Core Booking module : GET /api/booking/internal/reservations/bulk?ids={reservationIds} Headers: {Authorization: Bearer <system_jwt_token>} | Coords: [PtStartX=519;PtStartY=-316;PtEndX=732;PtEndY=-316;]
+4. [Synchronous, Call] Core Booking module -> Core Booking module : Spring Security Filter Chain validates system token locally via public RSA key | Coords: [PtStartX=742;PtStartY=-372;PtEndX=747;PtEndY=-387;]
+5. [Synchronous, Call] Core Booking module -> Core Booking module : Authorize the request (role: SYSTEM) | Coords: [PtStartX=747;PtStartY=-430;PtEndX=742;PtEndY=-445;]
+6. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : SQL select fields of ReservationNotificationResponse DTOs for multiple reservationIds | Coords: [PtStartX=742;PtStartY=-529;PtEndX=928;PtEndY=-529;]
+7. [Synchronous, Call] PostgreSQL DB: core backend schema -> Core Booking module : Return query results | Coords: [PtStartX=928;PtStartY=-615;PtEndX=742;PtEndY=-615;]
+8. [Synchronous, Call] Core Booking module -> Notifications service : 200 OK (Map<Long, ReservationNotificationResponse> mapped to JSON) | Coords: [PtStartX=732;PtStartY=-681;PtEndX=519;PtEndY=-681;]
+9. [Synchronous, Call] Notifications service -> Notifications service : Get next event from batch & match with DTO from bulk http response map | Coords: [PtStartX=519;PtStartY=-826;PtEndX=524;PtEndY=-841;]
+10. [Synchronous, Call] Notifications service -> Brevo SMTP Server : POST /v3/smtp/email Body: (to: dto.userEmail, template: cancellation_<cancel_reason>, data: {dto.bookingReference, dto.cancelReason, dto.departureDatetime, dto.originTerminalName, dto.targetTerminalName}) | Coords: [PtStartX=519;PtStartY=-930;PtEndX=1125;PtEndY=-930;]
+11. [Synchronous, Call] Brevo SMTP Server -> Brevo SMTP Server : Form email with consumed cancellation template and data | Coords: [PtStartX=1135;PtStartY=-987;PtEndX=1140;PtEndY=-1002;]
+12. [Synchronous, Call] Brevo SMTP Server -> Notifications service : 4xx / 5xx / timeout after 5 seconds wait | Coords: [PtStartX=1125;PtStartY=-1202;PtEndX=519;PtEndY=-1202;]
+13. [Synchronous, Call] Notifications service -> Notifications service : Add the current event to failedEvents list, end the current iteration | Coords: [PtStartX=519;PtStartY=-1277;PtEndX=524;PtEndY=-1292;]
+14. [Synchronous, Call] Brevo SMTP Server -> Notifications service : 200 OK | Coords: [PtStartX=1125;PtStartY=-1401;PtEndX=519;PtEndY=-1401;]
+15. [Asynchronous, Call] Brevo SMTP Server -> User (Email box) : Deliver email to userEmail | Coords: [PtStartX=1135;PtStartY=-1479;PtEndX=1332;PtEndY=-1479;]
+16. [Synchronous, Call] Notifications service -> Kafka reservations DLT topic : Publish all events from the failedEvents list to DLT topic (no retries) | Coords: [PtStartX=509;PtStartY=-1620;PtEndX=143;PtEndY=-1620;]
+17. [Synchronous, Call] Notifications service -> Kafka reservations topic : Acknowledge & Commit offset (WHOLE BATCH COMMIT) | Coords: [PtStartX=509;PtStartY=-1703;PtEndX=328;PtEndY=-1703;]
