@@ -17,7 +17,9 @@ The backend has no packaged database password or JWT signing key. Set:
 - optional `TRIP_SEARCH_CACHE_TTL` and `TRIP_SEARCH_CACHE_MAXIMUM_SIZE`; defaults are `30s`
   and `512` entries;
 - `KAFKA_BOOTSTRAP_SERVERS`, `CDC_TOPIC`, `CDC_HEARTBEAT_TOPIC`, and a unique CDC instance ID
-  when CDC is enabled;
+  when cache CDC is enabled;
+- `PAYMENT_CDC_ENABLED`, `PAYMENT_CDC_TOPIC`, and one stable
+  `PAYMENT_CDC_CONSUMER_GROUP_ID` shared by all backend replicas when payment CDC is enabled;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
 
 Never use the test fixture keypair from `src/test/resources` outside automated tests. It is
@@ -64,7 +66,7 @@ docker compose up --build
 The backend is available at `http://localhost:8080`; the dark Payment Service is available only
 through the local loopback binding at `http://localhost:8082`. PostgreSQL and the Kafka Connect REST API
 bind only to loopback (`5432` and `8083`). Kafka is internal to the Compose network. Compose
-creates the Kafka topics, starts the backend and its Flyway/demo initialization, and then
+creates the Kafka topics, starts Core and Payment Service so both Flyway schemas exist, and then
 idempotently registers the Debezium connector. A final synthetic bootstrap event clears Trip
 Search entries loaded before replication-slot creation. The k3s pipeline closes the same Trip
 Search bootstrap window by replacing every backend pod after connector registration. Account-state
@@ -128,6 +130,63 @@ If Debezium is offline long enough to exceed PostgreSQL's 512 MB replication-slo
 slot can become invalid. Stop Connect, delete and recreate only `omnibus_cache_slot`, then rerun
 the idempotent connector registration. Do not drop the slot during an ordinary application
 rollback.
+
+## Payment completion CDC flow
+
+Payment Service commits the provider result and its own `COMPLETED` state in one database
+transaction. The existing Debezium connector reads `payment_service.payments` from PostgreSQL WAL
+and routes that table to `omnibus.payments`. Its column allowlist contains only the payment ID,
+reservation and user IDs, exact amount and currency, status, provider transaction ID, and payment
+time. Payment tokens and payment method identifiers do not enter Kafka. PostgreSQL `NUMERIC` is
+encoded as a JSON string so Core can compare money as `BigDecimal` without a binary Decimal or
+floating-point conversion.
+
+All backend replicas share the stable `omnibus-booking-payment-confirmation-v1` group. With the
+teaching topic's single partition, one pod processes a record and the others are failover consumers.
+This is deliberately different from the unique per-pod groups on `omnibus.cache-invalidation`,
+where every replica must clear its own Caffeine state. `omnibus.payments` retains at most seven
+days or 256 MiB. An outage or rollback that exceeds either bound requires a payment backfill before
+traffic resumes.
+
+For a completed payment, Core locks the reservation row and validates owner, amount, and currency.
+A `PENDING` reservation is changed to `CONFIRMED` only while its trip is `SCHEDULED` or
+`IN_PROGRESS`. Re-delivery after a database commit is an idempotent no-op for `CONFIRMED` or
+`COMPLETED`. An expired, timed-out, cancelled, missing, or mismatched reservation is never
+resurrected. A payment arriving after trip cancellation also cancels a still-pending reservation
+with `TRIP_CANCELLED_DURING_PAYMENT`.
+
+Kafka delivery is at least once, not exactly once. The record listener commits its offset only
+after the Core transaction returns. A malformed contract record is retried indefinitely and blocks
+the one payment partition instead of being silently skipped. The `paymentCdc` health contributor
+then makes backend readiness fail while liveness remains healthy, so Kubernetes drains traffic
+without creating a restart loop. A later successful retry restores readiness. A valid payment that
+cannot be applied is acknowledged after emitting a structured `payment_refund_required` warning.
+Business outcome logs are written only after the Core transaction commits.
+
+The refund warning is an intentional teaching stub. Before Payment Service can be routed publicly,
+the system must add a durable cancellation/timeout → refund path back to Payment Service, serialize
+trip cancellation with settlement, and either disable the legacy Core payment endpoint or persist
+an applied payment ID/inbox. Without that receipt, an already `CONFIRMED` reservation proves only
+that some matching payment was applied; it cannot distinguish redelivery from a separate second
+charge. A durable refund command/outbox and a dead-letter/alert workflow are therefore cutover
+requirements, not guarantees supplied by this slice.
+
+The connector keeps `snapshot.mode=no_data`. This rollout is safe because Payment Service is still
+dark and the connector is enabled before the future Gateway route. If a database already contains
+legitimate `COMPLETED` rows from manual dark-service calls, do not expose the route; backfill those
+payments first because updating the connector will not snapshot them.
+
+Useful payment diagnostics:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 \
+  --topic omnibus.payments \
+  --from-beginning
+docker compose logs --no-log-prefix app | jq -c \
+  'select(.event.action == "payment_reservation_confirmed" or .event.action == "payment_refund_required")'
+curl --fail --silent http://localhost:8080/actuator/health/paymentCdc | jq
+```
 
 ## Local Maven and frontend
 

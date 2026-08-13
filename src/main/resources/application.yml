@@ -51,6 +51,13 @@ app:
     # A startup UUID also covers a container restart inside the same Kubernetes pod: every
     # fresh in-memory cache gets a fresh group and replays the retained invalidation stream.
     consumer-group-id: ${CDC_CONSUMER_GROUP_ID:omnibus-backend-${app.cdc.instance-id}-${random.uuid}}
+  payments:
+    cdc:
+      enabled: ${PAYMENT_CDC_ENABLED:false}
+      topic: ${PAYMENT_CDC_TOPIC:omnibus.payments}
+      # This group is intentionally stable: payment events compete across backend replicas,
+      # unlike the per-pod broadcast groups used for local cache invalidation.
+      consumer-group-id: ${PAYMENT_CDC_CONSUMER_GROUP_ID:omnibus-booking-payment-confirmation-v1}
   auth:
     revocation:
       maximum-size: ${REVOCATION_CACHE_MAXIMUM_SIZE:100000}
@@ -80,7 +87,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db
+          include: readinessState,db,paymentCdc
         liveness:
           include: livenessState
   health:
