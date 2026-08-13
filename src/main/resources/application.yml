@@ -57,6 +57,10 @@ app:
       entry-ttl: ${REVOCATION_CACHE_ENTRY_TTL:48h}
       reconcile-interval: ${REVOCATION_RECONCILE_INTERVAL:12h}
       cdc-freshness: ${REVOCATION_CDC_FRESHNESS:45s}
+  internal-auth:
+    # Empty means fail closed: internal endpoints remain unavailable until a service
+    # credential is explicitly provisioned for both Core and Payment Service.
+    token: ${INTERNAL_SYSTEM_TOKEN:}
 
 # Auth & Identity Module - asymmetric RS256 JWT signing. Both values are required resource
 # locations, normally file:/run/secrets/... in containers or file:/absolute/path for local work.

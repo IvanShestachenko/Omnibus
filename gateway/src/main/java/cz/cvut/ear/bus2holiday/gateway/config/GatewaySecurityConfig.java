@@ -67,6 +67,15 @@ public class GatewaySecurityConfig {
     }
 
     @Bean
+    @Order(-1)
+    SecurityWebFilterChain internalEndpointsSecurity(ServerHttpSecurity http) {
+        return stateless(http)
+                .securityMatcher(pathMatchers("/api/booking/internal/**"))
+                .authorizeExchange(exchanges -> exchanges.anyExchange().denyAll())
+                .build();
+    }
+
+    @Bean
     @Order(0)
     SecurityWebFilterChain publicEndpointsSecurity(ServerHttpSecurity http) {
         // Do not install the resource server here: public endpoints ignore malformed Bearer tokens.
