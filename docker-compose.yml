@@ -21,6 +21,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       JWT_PRIVATE_KEY: file:/run/secrets/jwt/private.pem
       JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       CDC_ENABLED: "true"
       CDC_TOPIC: omnibus.cache-invalidation

@@ -2,9 +2,10 @@ package cz.cvut.ear.bus2holiday.config;
 
 import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
-import cz.cvut.ear.bus2holiday.security.revocation.AccountAccessDecisionService;
+import cz.cvut.ear.bus2holiday.security.InternalSystemAuthenticationFilter;
 import cz.cvut.ear.bus2holiday.security.JwtVerifier;
 import cz.cvut.ear.bus2holiday.security.model.UserDetails;
+import cz.cvut.ear.bus2holiday.security.revocation.AccountAccessDecisionService;
 
 import io.jsonwebtoken.Claims;
 
@@ -46,6 +47,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             AccountAccessDecisionService accountAccessDecisionService) {
         this.jwtVerifier = jwtVerifier;
         this.accountAccessDecisionService = accountAccessDecisionService;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
+        return InternalSystemAuthenticationFilter.isInternalRequest(request);
     }
 
     @Override

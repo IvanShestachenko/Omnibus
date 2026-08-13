@@ -48,6 +48,12 @@ spec:
               value: file:/etc/omnibus/jwt/private.pem
             - name: JWT_PUBLIC_KEY
               value: file:/etc/omnibus/jwt/public.pem
+            - name: INTERNAL_SYSTEM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: omnibus-internal-auth-secret
+                  key: token
+                  optional: true
             - name: CDC_INSTANCE_ID
               valueFrom:
                 fieldRef:

@@ -1,5 +1,6 @@
 package cz.cvut.ear.bus2holiday.dao;
 
+import cz.cvut.ear.bus2holiday.dao.projection.PaymentEligibilityProjection;
 import cz.cvut.ear.bus2holiday.model.Reservation;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 
@@ -23,6 +24,18 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM Reservation r WHERE r.id = :id")
     Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("""
+            SELECT r.id AS id,
+                   r.totalAmount AS amount,
+                   r.user.id AS userId,
+                   r.status AS status,
+                   r.trip.status AS tripStatus,
+                   r.createdAt AS createdAt
+            FROM Reservation r
+            WHERE r.id = :id
+            """)
+    Optional<PaymentEligibilityProjection> findPaymentEligibilityById(@Param("id") Long id);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""

@@ -1,5 +1,7 @@
 package cz.cvut.ear.bus2holiday.config;
 
+import cz.cvut.ear.bus2holiday.security.InternalSystemAuthenticationFilter;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -33,9 +35,13 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final InternalSystemAuthenticationFilter internalSystemAuthenticationFilter;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            InternalSystemAuthenticationFilter internalSystemAuthenticationFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.internalSystemAuthenticationFilter = internalSystemAuthenticationFilter;
     }
 
     @Bean
@@ -95,7 +101,9 @@ public class SecurityConfig {
                         sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
                         auth ->
-                                auth.requestMatchers("/actuator/health/**")
+                                auth.requestMatchers("/api/booking/internal/**")
+                                        .hasAuthority("ROLE_SYSTEM")
+                                        .requestMatchers("/actuator/health/**")
                                         .permitAll()
                                         .requestMatchers("/api/auth/**")
                                         .permitAll()
@@ -117,6 +125,9 @@ public class SecurityConfig {
                         customizer ->
                                 customizer.frameOptions(
                                         HeadersConfigurer.FrameOptionsConfig::sameOrigin))
+                .addFilterBefore(
+                        internalSystemAuthenticationFilter,
+                        UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(
                         jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
