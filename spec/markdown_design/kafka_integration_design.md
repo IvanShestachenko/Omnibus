@@ -8,19 +8,6 @@ This document details the architectural standards and patterns for Kafka event p
 
 To balance system reliability, development simplicity, and high-performance requirements, the system uses two distinct event consumption strategies depending on the service boundaries:
 
-```mermaid
-graph TD
-    classDef core fill:#e1f5fe,stroke:#0288d1,stroke-width:2px;
-    classDef peri fill:#efebe9,stroke:#5d4037,stroke-width:2px;
-    
-    A[Kafka Events] --> B(Core Monolith: Booking Module)
-    A --> C(Peripheral Services: Payments & Notifications)
-    
-    B -->|Simple, Local DB & Redis writes| D[Single-Record Consumer]:::core
-    B -->|In-Memory Cache Invalidation| D
-    C -->|Heavy Network / External I/O| E[Batch Consumer + Thread Pool]:::peri
-```
-
 ---
 
 ## 2. Core Backend (Booking Module) Specification
@@ -29,7 +16,7 @@ graph TD
 Event processing within the modular core is kept strictly synchronous and sequential on a per-partition basis.
 
 ### Supported Scenarios:
-1. **Payment Confirmation (`PaymentUpdated` with status `SUCCESS`):**
+1. **Payment Confirmation (`PaymentUpdated` with status `COMPLETED`):**
    * **Action:** Marks a reservation as `CONFIRMED` in the Postgres database and removes the corresponding timeout task from Redis.
    * **Rationale:** These operations are extremely fast (1-5ms database and memory writes) and occur naturally spaced out as users complete checkouts. Single-record consumption avoids batching overhead, keeps the transactional boundary clean, and guarantees that a failure in one confirmation does not affect other independent users.
 2. **Cache Invalidation (`cache-invalidation-topic`):**
@@ -46,37 +33,6 @@ These services work directly with external, slow network APIs (Stripe for Paymen
 
 ### Detailed Lifecycle & Workflow:
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant K as Kafka Broker
-    participant W as Worker (Payments/Notifications)
-    participant Core as Booking Module REST
-    participant Ext as External API (Stripe/Brevo)
-    participant DLT as Kafka DLT
-
-    K->>W: Poll batch of records (e.g. offsets 1000 - 1099)
-    opt Bulk REST Query (Notifications only)
-        W->>Core: POST /api/internal/.../bulk (Collect details for all IDs)
-        Core-->>W: Return list of Reservation details
-    end
-    
-    Note over W: Parallel Execution via Thread Pool / CompletableFuture
-    par For each item in batch
-        W->>Ext: Send Request (Stripe refund / Brevo Email)
-        Ext-->>W: Return Response (Success / 4xx / 5xx / Timeout)
-    end
-    
-    Note over W: Thread-safe Collection gathers results: Success vs Failure
-    
-    alt Has Retriable Failures (e.g., 5xx or connection/read timeouts)
-        W->>DLT: Publish failed records manually to DLT/Retry Topic
-    end
-    
-    W->>K: Acknowledge & Commit Offset 1100 (Entire Batch)
-    Note over W: Offset moves forward. Main topic has 0 duplicates!
-```
-
 ### Key Processing Rules:
 
 1. **Batch Fetching & Bulk Querying (Pull optimization):**
@@ -89,11 +45,11 @@ sequenceDiagram
    * Results from the concurrent threads (Success, Permanent Failure, Retriable Failure) are collected into a thread-safe data structure (e.g., `ConcurrentLinkedQueue` or `ConcurrentHashMap`) for final evaluation.
 4. **Idempotency Enforcement:**
    * **Stripe Gateway Level:** Ensured by passing an `Idempotency-Key` (UUID of the reservation) for payment intents, and by specifying the target `transaction_id` for cancels and refunds.
-   * **Database Level (Payments Schema):** Enforced via a **PostgreSQL Partial Unique Index** on `reservation_id` where status is active (`PENDING` or `SUCCESS`):
+   * **Database Level (Payments Schema):** Enforced via a **PostgreSQL Partial Unique Index** on `reservation_id` where status is active (`PENDING` or `COMPLETED`):
      ```sql
      CREATE UNIQUE INDEX idx_payments_active_reservation 
      ON payments(reservation_id) 
-     WHERE status IN ('PENDING', 'SUCCESS');
+     WHERE status IN ('PENDING', 'COMPLETED');
      ```
      This prevents concurrent API calls from creating duplicate active payments for the same reservation at the database level, throwing a `UniqueViolation` which is caught and returned as `409 Conflict`.
    * **SMTP / Email Notifications:** Since email delivery APIs do not natively support transactional idempotency, the system **accepts a negligible risk of duplicate emails** during rare network timeout scenarios (where the server processed the email but timed out before returning the response). This avoids the substantial performance overhead of implementing a Redis-based delivery tracking cache.
