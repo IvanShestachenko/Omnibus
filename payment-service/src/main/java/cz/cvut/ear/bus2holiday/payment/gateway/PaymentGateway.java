@@ -13,4 +13,10 @@ public interface PaymentGateway {
             String paymentMethodReference);
 
     GatewayPaymentResult retrieve(String externalTransactionId);
+
+    GatewayRefundResult refund(
+            UUID idempotencyKey,
+            String externalTransactionId,
+            BigDecimal amount,
+            String currency);
 }

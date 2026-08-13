@@ -53,6 +53,8 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       app:
         condition: service_healthy
     environment:
@@ -64,6 +66,10 @@ services:
       INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:?Set INTERNAL_SYSTEM_TOKEN to at least 32 random characters}
       CORE_BACKEND_URI: http://app:8080
       PAYMENT_GATEWAY_PROVIDER: mock
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENT_REFUND_COMMANDS_ENABLED: "true"
+      PAYMENT_REFUND_COMMANDS_TOPIC: omnibus.payment-refund-commands
+      PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID: omnibus-payment-refund-execution-v1
       CONSOLE_LOG_STRUCTURED_FORMAT: ecs
     volumes:
       - jwt_public_key:/run/secrets/jwt:ro
@@ -196,6 +202,10 @@ services:
           --config retention.ms=604800000 \
           --config retention.bytes=268435456 \
           --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic omnibus.payment-refund-commands \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=compact \
+          --config segment.bytes=67108864
         $$topics --create --if-not-exists --topic __debezium-heartbeat.omnibus-cdc \
           --partitions 1 --replication-factor 1 \
           --config cleanup.policy=delete --config retention.ms=3600000
@@ -294,7 +304,7 @@ services:
     image: apache/kafka:4.1.2
     restart: "no"
     depends_on:
-      debezium-init:
+      refund-outbox-bootstrap:
         condition: service_completed_successfully
     command:
       - /bin/sh
@@ -304,6 +314,33 @@ services:
           | /opt/kafka/bin/kafka-console-producer.sh \
               --bootstrap-server kafka:9092 \
               --topic omnibus.cache-invalidation
+    security_opt:
+      - no-new-privileges:true
+
+  refund-outbox-bootstrap:
+    image: postgres:15-alpine
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      debezium-init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        psql --host postgres \
+          --username "$$POSTGRES_USER" \
+          --dbname "$$POSTGRES_DB" \
+          --set ON_ERROR_STOP=1 \
+          --command 'UPDATE payment_refund_command SET requested_at = requested_at;'
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
     security_opt:
       - no-new-privileges:true
 

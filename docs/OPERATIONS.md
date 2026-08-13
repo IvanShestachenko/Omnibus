@@ -20,6 +20,9 @@ The backend has no packaged database password or JWT signing key. Set:
   when cache CDC is enabled;
 - `PAYMENT_CDC_ENABLED`, `PAYMENT_CDC_TOPIC`, and one stable
   `PAYMENT_CDC_CONSUMER_GROUP_ID` shared by all backend replicas when payment CDC is enabled;
+- Payment Service uses `KAFKA_BOOTSTRAP_SERVERS`, `PAYMENT_REFUND_COMMANDS_ENABLED`,
+  `PAYMENT_REFUND_COMMANDS_TOPIC`, and one stable `PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID`
+  shared by all of its replicas when refund-command consumption is enabled;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
 
 Never use the test fixture keypair from `src/test/resources` outside automated tests. It is
@@ -67,9 +70,11 @@ The backend is available at `http://localhost:8080`; the dark Payment Service is
 through the local loopback binding at `http://localhost:8082`. PostgreSQL and the Kafka Connect REST API
 bind only to loopback (`5432` and `8083`). Kafka is internal to the Compose network. Compose
 creates the Kafka topics, starts Core and Payment Service so both Flyway schemas exist, and then
-idempotently registers the Debezium connector. A final synthetic bootstrap event clears Trip
-Search entries loaded before replication-slot creation. The k3s pipeline closes the same Trip
-Search bootstrap window by replacing every backend pod after connector registration. Account-state
+idempotently registers the Debezium connector. A one-shot PostgreSQL container then republishes any
+refund commands created by migration backfill before the updated `no_data` connector was running.
+A final synthetic bootstrap event clears Trip Search entries loaded before replication-slot
+creation. The k3s pipeline performs the same refund-command republish and closes the Trip Search
+bootstrap window by replacing every backend pod after connector registration. Account-state
 bootstrap uses a genuine Debezium heartbeat in both environments. A short-lived init service copies
 both key files into a private backend volume and copies only `public.pem` into the Payment Service
 volume. Both volumes are owned by the non-root application UID and mounted read-only.
@@ -178,11 +183,12 @@ without creating a restart loop. A later successful retry restores readiness. A 
 cannot be applied is acknowledged after emitting a structured `payment_refund_required` warning.
 Business outcome logs are written only after the Core transaction commits.
 
-The refund warning is still an intentional teaching stub. Before Payment Service can be routed
-publicly, the system must add a durable cancellation/timeout → refund path back to Payment Service,
+The refund warning is no longer the only durable evidence: the migration can reconstruct a refund
+command for existing `REFUND_REQUIRED` receipts. However, no running Core call site creates a new
+command yet. Before Payment Service can be routed publicly, the next slice must write the command in
+the same transaction as a new refund-required receipt or a post-settlement cancellation/timeout,
 serialize trip cancellation with settlement, and disable the legacy Core payment endpoint. A
-durable refund command/outbox and a dead-letter/alert workflow are therefore cutover requirements,
-not guarantees supplied by this slice.
+dead-letter/alert workflow is also still a cutover requirement.
 
 The connector keeps `snapshot.mode=no_data`. This rollout is safe because Payment Service is still
 dark and the connector is enabled before the future Gateway route. If a database already contains
@@ -201,6 +207,67 @@ The same restriction applies to this migration's rolling-deployment window: old 
 pods briefly share the payment consumer group. Keep Payment Service dark with no completed-payment
 backlog until every backend pod runs the receipt-aware consumer. Before a future public deployment,
 use a two-step rollout that finishes the backend update before enabling payment completion traffic.
+
+## Refund command CDC flow (staged)
+
+`payment_refund_command` is an append-only Core outbox keyed by the Payment Service `payment_id`.
+Each row carries the reservation and user IDs, exact amount and currency, provider transaction ID,
+payment time, reason, and command time. Debezium publishes those full, non-secret facts to
+`omnibus.payment-refund-commands`. The dedicated `refundTopic` router must remain before the broad
+`cacheTopic` router: the table is in the `public` schema and would otherwise be mistaken for a
+cache-invalidation source. Payment tokens and payment-method identifiers are not part of the table
+or Kafka contract.
+
+The teaching topic has one partition, replication factor one, 64 MiB segments, and
+`cleanup.policy=compact`. Its Debezium record key contains `payment_id`, so compaction retains the
+latest command for each payment instead of expiring the compensation backlog on a short time or
+size window. The outbox is append-only and the connector has `tombstones.on.delete=false`; the
+application must not delete command rows or use Kafka tombstones as acknowledgements. This is a
+recoverable teaching log, not a highly available financial ledger.
+
+All Payment Service replicas share `omnibus-payment-refund-execution-v1`. Kafka therefore assigns
+each command to one active replica rather than broadcasting it to every pod. Delivery is at least
+once: the consumer acknowledges only after its database transaction succeeds, and the payment ID
+is the end-to-end idempotency key. A replay of an already completed refund is a no-op; changing the
+facts for an existing payment ID is a contract error and must not be acknowledged. Refund-command
+readiness is exposed as `paymentRefundCommands`; a poison record drains the Payment Service from
+readiness while liveness remains healthy so the record can be retried without a restart loop.
+This indicator records listener-processing failures only; it does not prove Kafka assignment,
+broker reachability, or Debezium freshness before a record reaches the listener.
+
+`snapshot.mode=no_data` is intentionally retained for the shared connector. On an upgrade, Flyway
+can backfill command rows before the connector publication includes the new table. After the
+connector task reports `RUNNING`, Compose and the k3s deploy job execute this idempotent statement:
+
+```sql
+UPDATE payment_refund_command SET requested_at = requested_at;
+```
+
+PostgreSQL records those updates in WAL, so Debezium emits every existing command without requiring
+a connector snapshot. It is safe to repeat the statement: the stable consumer group and Payment
+Service idempotency prevent a second provider refund. Run the same statement manually after
+restoring commands from backup or after any deployment that may have created rows while the table
+was absent from the connector publication.
+
+On a clean installation the topic remains idle because this slice has no live Core producer. On an
+upgrade, migration-backfilled rows can be replayed and handled. Rolling Payment Service back to a
+version without the consumer leaves the compacted commands in Kafka; restoring the new version with
+the same group resumes from its committed offset. Rolling the connector back stops publication but
+does not remove Core rows; after restoring the route, rerun the update above. Do not enable public
+payment traffic until the next slice adds transactional command creation to every required Core
+business path.
+
+Useful refund diagnostics:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 \
+  --topic omnibus.payment-refund-commands \
+  --from-beginning
+docker compose exec postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT payment_id, reservation_id, reason, requested_at FROM payment_refund_command ORDER BY requested_at DESC LIMIT 20"'
+curl --fail --silent http://localhost:8082/actuator/health/paymentRefundCommands | jq
+```
 
 Useful payment diagnostics:
 
@@ -476,7 +543,8 @@ and both the Gateway and Payment Service receive only `public.pem`, never the JW
 - Liveness: `/actuator/health/liveness` for Core, Payment Service, and Gateway.
 - Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity.
 - Payment Service readiness: `/actuator/health/readiness`; this includes its isolated schema's
-  PostgreSQL connectivity. It is intentionally not an Ingress target yet.
+  PostgreSQL connectivity and the latest `paymentRefundCommands` processing result. It is
+  intentionally not an Ingress target yet. Refund-command failures do not enter liveness.
 - Revocation projection: the `revocationProjection` component on `/actuator/health` reports
   `LOCAL_PROJECTION` or `POSTGRESQL_FALLBACK`; it is diagnostic and is not part of liveness.
 - Gateway readiness: `/actuator/health/readiness`; this checks the Gateway process. The deployment
