@@ -1,0 +1,32 @@
+=== DIAGRAM NAME: Booking module SRQ ===
+
+=== REQUIREMENTS ===
+- [Functional] "POST /api/booking/reservations" | Description: Authorization: Passenger
+- [Functional] "Kafka event consumer: trips topic" | Description: Processing: single-record (non-batched) On error: logs CRITICAL and commits offset, no DLT topic Consumed events: - TripUpdated fat event (status: CANCELLED)
+- [Functional] "POST /api/booking/reservations/{reservation_id}/cancel" | Description: Authorization: - Passenger for their own reservation no later than 15 minutes before boarding time - Admin, SuperAdmin for any reservation without boarded passengers
+- [Functional] "GET /api/booking/reservations/reference/{booking_reference}" | Description: Authorization: Admin, SuperAdmin
+- [Functional] "GET /api/booking/passengers/{passengerId}/reservations" | Description: Authorization: Admin, SuperAdmin
+- [Functional] "GET /api/booking/reservations" | Description: Authorization: - Passenger for fetching their own reservations  (strictly no query params)  Fetches own passenger reservations with dynamic segment delay calculation (computing expected departure time based on delay at origin stop if not yet boarded, or expected arrival time based on delay at destination stop if already boarded).
+- [Functional] "GET /api/booking/internal/reservations/bulk?ids={reservationIds}" | Description: Authorization: System (Notification Microservice)  Bulk internal data aggregation returning Map&lt;Long, ReservationNotificationResponse&gt; DTOs for a batch of reservation IDs to populate Brevo confirmation and cancellation email templates.
+- [Functional] "Interface for Redis Distributed Scheduler" | Description: Infrastructure: Distributed Redisson ZSET &amp; Pub/Sub Queue  Schedules a 10-minute timeout task upon reservation creation. Upon expiration, a core instance atomically fetches the task and transitions unpaid PENDING reservations to TIMED_OUT status, releasing locked seats.
+- [Functional] "GET /api/booking/internal/delay-notifications?tripId={}&delayedFromStopId={}" | Description: Authorization: System (Notification Microservice)  Executes deep SQL aggregation to retrieve DTOs for confirmed, non-boarded passengers departing from affected route stops (accounting for forward/reverse route direction), calculating individual stop delay metrics and expected departure times for Brevo email dispatch.
+- [Functional] "Kafka event consumer: payments topic" | Description: Processing: single-record (non-batched) On error: logs CRITICAL and commits offset, no DLT topic Consumed events: - PaymentUpdated fat event (status: COMPLETED)
+- [Functional] "GET api/booking/internal/reservations/{reservation_id}" | Description: Authorization: System (Payment Microservice)  Synchronous internal fetching of reservation amount, currency, owner, status, and trip status in payment processing use case.
+- [Functional] "GET /api/booking/reservations/{id}" | Description: Authorization: - Passenger for their own reservation - Driver for a reservation on a trip assigned to them - Admin, SuperAdmin for any reservation
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Booking Module"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "POST /api/booking/reservations" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "GET /api/booking/reservations/reference/{booking_reference}" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "Interface for Redis Distributed Scheduler" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "GET /api/booking/passengers/{passengerId}/reservations" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "Kafka event consumer: trips topic" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "GET /api/booking/internal/reservations/bulk?ids={reservationIds}" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "GET /api/booking/internal/delay-notifications?tripId={}&delayedFromStopId={}" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "Kafka event consumer: payments topic" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "GET /api/booking/reservations" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "GET api/booking/internal/reservations/{reservation_id}" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "POST /api/booking/reservations/{reservation_id}/cancel" -> Target: "Booking Module"
+- Type: [Realisation] | Source: "GET /api/booking/reservations/{id}" -> Target: "Booking Module"
