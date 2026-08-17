@@ -146,6 +146,16 @@ time. Payment tokens and payment method identifiers do not enter Kafka. PostgreS
 encoded as a JSON string so Core can compare money as `BigDecimal` without a binary Decimal or
 floating-point conversion.
 
+Payment initiation still validates Core before opening a provider session. During confirmation, an
+existing provider session is reconciled first because its terminal result is an external financial
+fact. `SUCCEEDED` is persisted as `COMPLETED` even if Core is unavailable or the reservation has
+already closed; the CDC consumer then decides whether to confirm or compensate. `DECLINED` is
+persisted as `FAILED`. Only a non-terminal `REQUIRES_ACTION` result performs another Core eligibility
+check. A Core rejection or outage leaves that payment `PENDING`: local `CANCELLED` would be unsafe
+until a provider adapter can prove that the remote session was cancelled and can no longer succeed.
+The current mock returns a terminal result from retrieval, so remote cancellation remains a blocker
+for a real provider rather than for the dark teaching flow.
+
 All backend replicas share the stable `omnibus-booking-payment-confirmation-v1` group. With the
 teaching topic's single partition, one pod processes a record and the others are failover consumers.
 This is deliberately different from the unique per-pod groups on `omnibus.cache-invalidation`,
@@ -254,8 +264,10 @@ On a clean installation, a settlement decision that cannot confirm its reservati
 `REFUND_REQUIRED` receipt and command atomically. Cancelling a reservation after its Payment Service
 payment was confirmed writes a command in the cancellation transaction. If cancellation or
 expiration wins the reservation-row race first, the later completed-payment event sees the terminal
-state and creates the same durable compensation. Replays verify immutable payment facts and repair
-a missing command without creating a second one; the first reason remains audit context.
+state and creates the same durable compensation. A temporary `COMPLETED` state followed by
+`REFUNDED` is therefore the expected audit trail for a provider success that arrived too late.
+Replays verify immutable payment facts and repair a missing command without creating a second one;
+the first reason remains audit context.
 
 On an upgrade, migration-backfilled rows can also be replayed and handled. Rolling Payment Service
 back to a version without the consumer leaves the compacted commands in Kafka; restoring the new
