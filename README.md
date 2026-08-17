@@ -414,7 +414,9 @@ Already implemented:
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
 - **Dark Payment Service deployment:** The isolated Payment Service runs behind an internal-only
   ClusterIP, uses its own Flyway-managed schema and a mock provider, and can call Core with a
-  dedicated service credential. No Gateway or Ingress route exposes it yet.
+  dedicated service credential. Confirmation records a terminal result from an existing provider
+  session before consulting the current reservation state, so a late successful charge still enters
+  the CDC compensation flow. No Gateway or Ingress route exposes the service yet.
 - **Asynchronous payment completion:** Debezium routes completed Payment Service rows to a
   dedicated Kafka topic. One shared backend consumer group validates the fat event under a
   reservation row lock and atomically persists an immutable receipt keyed by the Payment Service

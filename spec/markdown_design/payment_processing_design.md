@@ -33,12 +33,12 @@ To keep sequence flows readable, the core validation failure paths and exit stra
 
 | Alternative Scenario | Trigger Condition | Exit Strategy / System Behavior | HTTP Status Returned |
 | :--- | :--- | :--- | :--- |
-| **1. Reservation Already Timed Out** | The internal GET call to the Booking Module returns the reservation with status `TIMED_OUT`. | Abort payment immediately. Do not charge card. Do not insert payment record. | `410 Gone` |
-| **2. Reservation Status Invalid / Trip Cancelled** | Reservation status != `PENDING` or associated trip status IN (`CANCELLED`, `COMPLETED`). | Abort payment immediately. Return error feedback and redirect user. | `400 Bad Request` |
-| **3. Reservation Ownership Mismatch** | The authenticated user ID (JWT) does not match the `userId` returned by the Booking Module. | Abort execution immediately. Avoid any DB writes. | `403 Forbidden` |
+| **1. Reservation Already Timed Out** | The internal GET call to the Booking Module returns the reservation with status `TIMED_OUT`. | During initiation, abort before opening a provider session. During confirmation, reconcile an existing provider session first: persist a terminal success so CDC can request compensation; keep a non-terminal session `PENDING` until provider-side cancellation is authoritative. | `410 Gone` when no terminal provider result was recorded |
+| **2. Reservation Status Invalid / Trip Cancelled** | Reservation status != `PENDING` or associated trip status IN (`CANCELLED`, `COMPLETED`). | During initiation, abort before opening a provider session. During confirmation, persist an existing terminal provider result first; a success then enters Core settlement and compensation instead of being discarded. | `400 Bad Request` when no terminal provider result was recorded |
+| **3. Reservation Ownership Mismatch** | The authenticated user ID (JWT) does not match the `userId` returned by the Booking Module. | During initiation, abort without opening a provider session. During confirmation, persist an existing terminal provider result first; only a non-terminal payment is rejected by the ownership check. | `403 Forbidden` when no terminal provider result was recorded |
 | **4. Payment Already In Progress** | An active payment (`PENDING` or `COMPLETED`) already exists for the reservation in DB. | Abort execution. Block interface and notify user. | `409 Conflict` (`{"error": "PAYMENT_ALREADY_IN_PROGRESS"}`) |
 | **5. Invalid Payment Method (Stripe Error)** | Stripe API returns error (e.g. card declined, insufficient funds). | Transition payment status to `FAILED` in `payments`, record error message. | `402 Payment Required` |
-| **6. Stripe Gateway Timeout** | Stripe server doesn't respond within 10 seconds. | Payment Service performs up to 1 idempotent retry using `payment_token` as `Idempotency-Key`. If still failing, sets status to `FAILED`. | `503 Service Unavailable` / `504 Gateway Timeout` |
+| **6. Stripe Gateway Timeout** | Stripe server doesn't respond within 10 seconds. | Return a transient gateway error and keep the local payment `PENDING`. A timeout is ambiguous: the provider may still complete the session, so it must be reconciled later and must not be recorded as `FAILED` or `CANCELLED`. | `503 Service Unavailable` / `504 Gateway Timeout` |
 
 ---
 
@@ -122,7 +122,7 @@ WHERE status IN ('PENDING', 'COMPLETED');
      2. **Validate State & Ownership**: Verifies that the reservation status is `PENDING` and associated trip is active (`SCHEDULED` or `IN_PROGRESS`). If the reservation status is `TIMED_OUT`, returns `410 Gone`. Extracts the authenticated user's ID from the security context (JWT) and validates it against the `userId` returned from the Booking Module. If they don't match, returns `403 Forbidden`.
      3. **Insert Pending Payment (INSERT)**: Saves a new payment record in the `payments` table with `status: PENDING` and a unique `payment_token`, populating it with the validated `amount` and `currency`. The database write enforces the partial unique index constraint (`idx_payments_active_reservation`) to prevent concurrent double-charging (returning `409 Conflict`).
      4. **Execute External Payment Intent**: Passes the retrieved `amount` and `currency` along with the client's `paymentMethod` and `payment_token` (as Stripe `Idempotency-Key`) to `StripeClient` to request payment intent authorization. Returns `{ payment_token, client_secret, status: "requires_action" }` to client for 3D Secure verification.
-     5. **Confirm & Commit Final Status**: Upon 3DS completion, client posts `POST /api/payments/confirm` with `{ payment_token }`. Payment Service verifies PaymentIntent status with Stripe and updates the local `payments` record status to `COMPLETED` (storing Stripe's transaction ID) or `FAILED` (storing error message). This database commit triggers CDC via Debezium.
+     5. **Confirm & Commit Final Status**: Upon 3DS completion, client posts `POST /api/payments/confirm` with `{ payment_token }`. Once a provider session exists, Payment Service reads its state before applying the current Core eligibility result. `SUCCEEDED` becomes local `COMPLETED` even if the reservation closed in parallel, allowing Core CDC processing to create a durable refund command. `DECLINED` becomes `FAILED`. A non-terminal result remains `PENDING`; it must not become local `CANCELLED` until the provider confirms terminal cancellation. The database commit triggers CDC via Debezium.
 3. **`PaymentRepository`**: Interacts with the `payments` table. Lives in the Infrastructure layer.
 4. **`StripeClient`**: An HTTP/REST client wrapping Stripe's JDK or direct HTTP endpoints. Logically, it is a peer to `PaymentRepository` — it lives in the Infrastructure layer as an Outbound Port/Adapter, and is called directly by the `PaymentService` orchestrator.
 
@@ -205,11 +205,11 @@ Designing the reservation-payment lifecycle involves balancing security, user ex
 Since the `TIMED_OUT` state represents released seats and cannot be transitioned back to `CONFIRMED` without risking double-booking, the system implements a **Compensating Transaction (Auto-Refund)** pattern to guarantee financial consistency if a `PaymentSucceeded` event arrives for a timed-out reservation:
 
 #### Verification and Safety Measures:
-
-#### Verification and Safety Measures:
-1. **Fetch Double-Check**: The Booking Module's message consumer always checks the DB first. If the reservation status is `TIMED_OUT` (or missing), it skips confirmation and immediately fires the `PaymentRefundRequired` event.
-2. **Idempotent Refund**: The refund event includes the `externalTransactionId` (Stripe PaymentIntent ID) and the `paymentId`. The Payment Service enforces idempotency to prevent duplicate refund calls to Stripe.
-3. **Financial Audit**: The local `payments` record in the Payment DB updates to `REFUNDED` status, ensuring clean accounting and tracking of expired orders.
+1. **Provider Truth First**: Confirmation always persists a terminal provider success. A Core timeout or terminal reservation must not hide an external charge by changing the local payment to `CANCELLED`.
+2. **Durable Core Decision**: The Booking Module consumes the `COMPLETED` CDC record, locks the reservation, and stores an immutable `REFUND_REQUIRED` settlement receipt together with a `payment_refund_command` row in one transaction.
+3. **CDC Command Transport**: Debezium publishes the append-only command to the compacted `omnibus.payment-refund-commands` topic. One Payment Service replica consumes it with record acknowledgement and retry-on-failure semantics.
+4. **Idempotent Refund**: The command includes the provider transaction facts and `paymentId`. Payment Service uses `paymentId` as the provider idempotency key, so Kafka replay cannot create a second refund.
+5. **Financial Audit**: The local `payments` record transitions through `COMPLETED` to `REFUNDED`, retaining both the original provider transaction and the refund result.
 
 ---
 
@@ -401,4 +401,3 @@ When Stripe returns a synchronous failure response (e.g., `402 Payment Required`
    - The React client immediately hides the payment form, triggers the expiration overlay modal, and blocks any further attempts.
 
 ---
-

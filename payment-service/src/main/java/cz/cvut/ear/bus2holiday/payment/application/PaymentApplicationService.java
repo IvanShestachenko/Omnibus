@@ -99,18 +99,13 @@ public class PaymentApplicationService {
                     PaymentOperationException.Reason.PAYMENT_STATE_CONFLICT);
         }
 
-        try {
-            PaymentEligibility eligibility = fetchEligibility(payment.reservationId());
-            validateEligibility(
-                    eligibility,
-                    payment.reservationId(),
-                    userId);
-            validateSnapshot(payment, eligibility);
-        } catch (CoreClientException exception) {
-            return handleCoreFailureDuringConfirmation(payment, exception);
+        if (payment.externalTransactionId() == null) {
+            requireCurrentEligibility(payment, userId);
+            payment = ensureGatewaySession(payment);
         }
-        payment = ensureGatewaySession(payment);
 
+        // Once a provider session exists, its terminal result is the financial fact. Core owns
+        // the later decision to confirm the reservation or compensate a late successful charge.
         GatewayPaymentResult gatewayResult;
         try {
             gatewayResult = paymentGateway.retrieve(payment.externalTransactionId());
@@ -134,6 +129,8 @@ public class PaymentApplicationService {
             throw new PaymentOperationException(
                     PaymentOperationException.Reason.PAYMENT_DECLINED);
         }
+
+        requireCurrentEligibility(result, userId);
         throw new PaymentOperationException(
                 PaymentOperationException.Reason.PAYMENT_STATE_CONFLICT);
     }
@@ -180,6 +177,19 @@ public class PaymentApplicationService {
         return eligibilityClient.getEligibility(reservationId);
     }
 
+    private void requireCurrentEligibility(PaymentSnapshot payment, Long userId) {
+        try {
+            PaymentEligibility eligibility = fetchEligibility(payment.reservationId());
+            validateEligibility(
+                    eligibility,
+                    payment.reservationId(),
+                    userId);
+            validateSnapshot(payment, eligibility);
+        } catch (CoreClientException exception) {
+            throw mapCoreFailure(exception);
+        }
+    }
+
     private void validateEligibility(
             PaymentEligibility eligibility,
             Long requestedReservationId,
@@ -218,29 +228,6 @@ public class PaymentApplicationService {
                 && value.signum() > 0
                 && value.scale() <= 2
                 && value.precision() - value.scale() <= 8;
-    }
-
-    private PaymentSnapshot handleCoreFailureDuringConfirmation(
-            PaymentSnapshot payment,
-            CoreClientException exception) {
-        if (isDefinitiveEligibilityFailure(exception.reason())) {
-            PaymentSnapshot afterCancellation =
-                    transactions.cancelPending(
-                            payment.paymentToken(),
-                            payment.userId(),
-                            "Reservation is no longer payable");
-            if (afterCancellation.status() == PaymentStatus.COMPLETED) {
-                return afterCancellation;
-            }
-        }
-        throw mapCoreFailure(exception);
-    }
-
-    private boolean isDefinitiveEligibilityFailure(CoreClientException.Reason reason) {
-        return switch (reason) {
-            case NOT_FOUND, FORBIDDEN, EXPIRED, NOT_PAYABLE -> true;
-            case BAD_RESPONSE, UNAVAILABLE, TIMEOUT -> false;
-        };
     }
 
     private PaymentOperationException mapCoreFailure(CoreClientException exception) {
