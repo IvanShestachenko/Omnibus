@@ -32,6 +32,10 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
       properties:
         isolation.level: read_committed
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
     listener:
       ack-mode: record
   sql:
@@ -55,6 +59,11 @@ payment:
       enabled: ${PAYMENT_REFUND_COMMANDS_ENABLED:false}
       topic: ${PAYMENT_REFUND_COMMANDS_TOPIC:omnibus.payment-refund-commands}
       consumer-group-id: ${PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID:omnibus-payment-refund-execution-v1}
+  reservations:
+    enabled: ${PAYMENT_RESERVATIONS_ENABLED:false}
+    topic: ${PAYMENT_RESERVATIONS_TOPIC:omnibus.reservations}
+    retry-topic: ${PAYMENT_RESERVATIONS_RETRY_TOPIC:omnibus.reservation-timeout-retry}
+    consumer-group-id: ${PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID:omnibus-payment-reservation-lifecycle-v1}
 
 management:
   endpoint:
@@ -63,7 +72,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db,paymentRefundCommands
+          include: readinessState,db,paymentRefundCommands,reservationTimeouts
         liveness:
           include: livenessState
   health:

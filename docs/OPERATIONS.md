@@ -2,7 +2,8 @@
 
 This document is the source of truth for local runtime configuration and the GitLab/k3s
 deployment. The application is a Spring Boot modular monolith with a separately built React
-client, PostgreSQL 15, one teaching Kafka broker, Debezium Connect, and per-pod Caffeine caches.
+client, PostgreSQL 15, one teaching Redis instance, one teaching Kafka broker, Debezium Connect,
+and per-pod Caffeine caches.
 
 ## Required runtime configuration
 
@@ -18,11 +19,19 @@ The backend has no packaged database password or JWT signing key. Set:
   and `512` entries;
 - `KAFKA_BOOTSTRAP_SERVERS`, `CDC_TOPIC`, `CDC_HEARTBEAT_TOPIC`, and a unique CDC instance ID
   when cache CDC is enabled;
+- `RESERVATION_TIMEOUT_ENABLED` and `RESERVATION_TIMEOUT_REDIS_ADDRESS` when distributed
+  reservation deadlines are enabled; optional lease, retry, and recovery intervals default to
+  30 seconds, while PostgreSQL reconciliation defaults to 60 seconds;
 - `PAYMENT_CDC_ENABLED`, `PAYMENT_CDC_TOPIC`, and one stable
   `PAYMENT_CDC_CONSUMER_GROUP_ID` shared by all backend replicas when payment CDC is enabled;
+- `RESERVATIONS_CDC_TOPIC`, shared by Core cache invalidation and the Payment Service reservation
+  lifecycle consumer;
 - Payment Service uses `KAFKA_BOOTSTRAP_SERVERS`, `PAYMENT_REFUND_COMMANDS_ENABLED`,
   `PAYMENT_REFUND_COMMANDS_TOPIC`, and one stable `PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID`
   shared by all of its replicas when refund-command consumption is enabled;
+- Payment Service uses `PAYMENT_RESERVATIONS_ENABLED`, `PAYMENT_RESERVATIONS_TOPIC`,
+  `PAYMENT_RESERVATIONS_RETRY_TOPIC`, and one stable `PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID`
+  shared by all replicas when timeout reconciliation is enabled;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
 
 Never use the test fixture keypair from `src/test/resources` outside automated tests. It is
@@ -68,21 +77,26 @@ docker compose up --build
 
 The backend is available at `http://localhost:8080`; the dark Payment Service is available only
 through the local loopback binding at `http://localhost:8082`. PostgreSQL and the Kafka Connect REST API
-bind only to loopback (`5432` and `8083`). Kafka is internal to the Compose network. Compose
-creates the Kafka topics, starts Core and Payment Service so both Flyway schemas exist, and then
-idempotently registers the Debezium connector. A one-shot PostgreSQL container then republishes any
-refund commands created by migration backfill before the updated `no_data` connector was running.
+bind only to loopback (`5432` and `8083`). Redis and Kafka are internal to the Compose network.
+Redis uses append-only persistence with `appendfsync everysec` and refuses writes instead of
+evicting deadline entries. Compose creates the Kafka topics, starts Core and Payment Service so
+both Flyway schemas exist, and then idempotently registers the Debezium connector. A one-shot
+PostgreSQL container then republishes refund commands created by migration backfill and
+`TIMED_OUT` reservations changed before the updated `no_data` connector was running.
 A final synthetic bootstrap event clears Trip Search entries loaded before replication-slot
 creation. The k3s pipeline performs the same refund-command republish and closes the Trip Search
-bootstrap window by replacing every backend pod after connector registration. Account-state
+bootstrap window by replacing every backend pod after connector registration. This republish makes
+the rollout order safe even when an overdue reservation times out before the connector route is
+updated. Account-state
 bootstrap uses a genuine Debezium heartbeat in both environments. A short-lived init service copies
 both key files into a private backend volume and copies only `public.pem` into the Payment Service
 volume. Both volumes are owned by the non-root application UID and mounted read-only.
 
 The Compose and k3s CDC setup deliberately reuses the application database account. The official
 Debezium container is intended for evaluation, Kafka has one plaintext broker with replication
-factor one, and neither component is highly available. These are explicit teaching shortcuts,
-not a production security or durability model.
+factor one, and Redis is a single persistent instance without Sentinel or Cluster. None of these
+components is highly available. These are explicit teaching shortcuts, not a production security
+or durability model.
 
 To load the large synthetic demonstration dataset, explicitly add this to `.env`:
 
@@ -101,11 +115,14 @@ well. Caffeine performs one loader invocation for simultaneous requests with the
 pod; different pods intentionally load independently.
 
 PostgreSQL runs with logical WAL. Debezium uses `pgoutput`, watches `trip`, `route`, `route_stop`,
-`terminal`, `bus`, `user`, `reservation`, and `reservation_passenger`, and routes their events to
-`omnibus.cache-invalidation`. Only primary keys plus `user.is_banned` are emitted, so email,
-password hash, booking reference, and passenger data do not enter Kafka. One event batch produces
-one coarse `invalidateAll()`. This is intentionally simpler than maintaining a reverse index from
-database rows to cache keys.
+`terminal`, `bus`, `user`, `reservation`, and `reservation_passenger`. Search-table changes route
+to `omnibus.cache-invalidation`; reservation changes route to `omnibus.reservations`. The Core
+cache consumer subscribes to both topics, so a reservation lifecycle change still invalidates Trip
+Search while Payment Service can receive the reservation status. Only primary keys plus
+`user.is_banned` and reservation `status`/`updated_at` are emitted, so email, password hash,
+booking reference, and passenger data do not enter Kafka. One event batch produces one coarse
+`invalidateAll()`. This is intentionally simpler than maintaining a reverse index from database
+rows to cache keys.
 
 Kafka delivers each record once per consumer group. Therefore backend replicas must never share
 the same CDC group. The k3s Deployment injects the pod UID as `CDC_INSTANCE_ID`; Spring combines
@@ -135,6 +152,105 @@ If Debezium is offline long enough to exceed PostgreSQL's 512 MB replication-slo
 slot can become invalid. Stop Connect, delete and recreate only `omnibus_cache_slot`, then rerun
 the idempotent connector registration. Do not drop the slot during an ordinary application
 rollback.
+
+## Reservation timeout and payment reconciliation
+
+The reservation payment window is ten minutes. During reservation creation, Core commits the new
+`PENDING` row to PostgreSQL and an `AFTER_COMMIT` listener then adds its absolute deadline to a
+Redis sorted set. This matches the booking sequence contract and prevents a Redis task from
+becoming visible for an uncommitted reservation. If Redis cannot accept the task, the reservation
+remains the source-of-truth row and periodic reconciliation registers the missing deadline after
+Redis recovers.
+
+Each Core pod subscribes to a small Redis Pub/Sub wake-up channel and keeps a local timer for the
+earliest score. At the deadline, a Lua script atomically moves one member from the scheduled set to
+a processing set with a 30-second lease. All pods may wake, but only one receives that member. The
+worker then locks the reservation row in PostgreSQL and changes only `PENDING` to `TIMED_OUT`.
+Already confirmed, cancelled, expired, or missing reservations are acknowledged without another
+state transition. A processing failure requeues the deadline; a worker crash leaves the member in
+the processing set until another pod recovers the expired lease.
+
+On Core startup and every 60 seconds, every current `PENDING` reservation is reconciled from its
+database `created_at`. The registration Lua script inserts a member only when it is absent from
+both scheduled and processing sets, so repeated scans from several pods are idempotent. This makes
+PostgreSQL the source of truth and Redis a rebuildable execution index: an empty Redis volume, a
+scheduler-disabled deployment, an AOF loss, or a missed after-commit write is repaired without
+inventing a second deadline. Deadlines already in the past are scheduled immediately. The
+readiness component `reservationTimeout` reports Redis failures and keeps a failed worker task
+visible until that same task succeeds; liveness remains independent so Kubernetes drains a broken
+pod without forcing a restart loop.
+
+Debezium publishes the resulting reservation row change to `omnibus.reservations`. All Payment
+Service replicas share `omnibus-payment-reservation-lifecycle-v1`, so exactly one active replica
+handles a record at a time. Only `TIMED_OUT` events cause payment work:
+
+- no payment row exists: durably copy the event to `omnibus.reservation-timeout-retry` and
+  acknowledge the main topic; the retry lane waits only for the remainder of 30 seconds from the
+  reservation transition, then checks again;
+- the payment is `PENDING` without an attached provider session: use the same delayed retry lane
+  and never claim local cancellation, because `openSession` may already be running outside the
+  database transaction;
+- the provider still requires action: cancel the provider session, then mark it `CANCELLED`;
+- the provider reports a decline or invalid terminal result: mark it `FAILED`;
+- the provider reports success: persist `COMPLETED`; the existing payment CDC consumer in Core
+  records `REFUND_REQUIRED` and the existing outbox commands the refund;
+- the payment is already `COMPLETED`: do not refund directly from the timeout consumer; wait for
+  the same Core settlement and refund-outbox lane;
+- the payment is already `FAILED`, `CANCELLED`, or `REFUNDED`: acknowledge as terminal.
+
+This separation gives the provider-success fact one owner and the refund command one durable
+owner. The timeout consumer never performs a direct refund, which avoids racing the existing
+payment-completion consumer and issuing two refunds. Kafka delivery is at least once; database
+state checks, the provider payment ID, and the existing refund-command idempotency make replays
+safe. Publishing the delayed copy completes before the main offset is acknowledged; a crash can
+produce a duplicate retry record, which is harmless. The separate retry partition may wait up to
+30 seconds without blocking later records in `omnibus.reservations`; historical rollout events use
+their old `updated_at` and are checked immediately. If no provider ID is attached after the grace
+period, the local payment remains `PENDING` for webhook/operator reconciliation instead of making
+a false cancellation claim. Other processing failures are not acknowledged and are retried
+indefinitely. The Payment Service readiness component `reservationTimeouts` fails until a later
+successful retry of the same topic/partition/offset; traffic in the other timeout lane cannot
+hide that failure.
+
+Payment initiation also closes the cross-service race around the ten-minute boundary. After a
+provider session is attached, Payment Service asks Core for current eligibility again. A definite
+closure cancels the provider session first and only then changes local `PENDING` to `CANCELLED`.
+While `openSession` is in flight, timeout handling deliberately leaves the no-session row
+`PENDING`; the delayed retry and the post-attachment Core check reconcile it once the provider ID
+is visible. Provider cancellation is an authoritative port contract: ambiguous or
+already-successful cancellation must fail and be reconciled, never be reported locally as
+cancelled. The deterministic mock rejects cancellation for its potentially successful scenario
+and acknowledges it only for the terminal-decline scenario. A real adapter still requires
+provider webhooks or an operator reconciliation path for a process crash between remote session
+creation and recording its ID.
+
+Core enforces the hard deadline again when consuming `Payment.COMPLETED`. Under the reservation
+row lock it compares the payment's `paid_at` with `created_at + 10 minutes`. A late success changes
+the still-pending reservation to `TIMED_OUT` and writes the existing `REFUND_REQUIRED` receipt and
+refund command instead of confirming the booking. Redis timing therefore improves prompt seat
+release but is not the sole enforcement point for the business cutoff.
+
+Redis is deliberately a simple single-node teaching deployment with AOF persistence. It
+demonstrates coordination across horizontally scaled Core pods, but PostgreSQL backfill—not Redis
+replication—is the recovery strategy. Production would also require authenticated/TLS Redis,
+monitoring of queue age and processing leases, and a highly available Redis topology.
+
+Useful timeout diagnostics:
+
+```bash
+docker compose exec redis redis-cli ZRANGE omnibus:reservation-timeouts:scheduled 0 -1 WITHSCORES
+docker compose exec redis redis-cli ZRANGE omnibus:reservation-timeouts:processing 0 -1 WITHSCORES
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 \
+  --topic omnibus.reservations \
+  --from-beginning
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 \
+  --topic omnibus.reservation-timeout-retry \
+  --from-beginning
+curl --fail --silent http://localhost:8080/actuator/health/reservationTimeout | jq
+curl --fail --silent http://localhost:8082/actuator/health/reservationTimeouts | jq
+```
 
 ## Payment completion CDC flow
 
@@ -561,10 +677,12 @@ and both the Gateway and Payment Service receive only `public.pem`, never the JW
 ## Health, rollout, and rollback
 
 - Liveness: `/actuator/health/liveness` for Core, Payment Service, and Gateway.
-- Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity.
+- Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity, payment
+  CDC processing, and the Redis-backed reservation-timeout worker.
 - Payment Service readiness: `/actuator/health/readiness`; this includes its isolated schema's
-  PostgreSQL connectivity and the latest `paymentRefundCommands` processing result. It is
-  intentionally not an Ingress target yet. Refund-command failures do not enter liveness.
+  PostgreSQL connectivity plus the latest `paymentRefundCommands` and `reservationTimeouts`
+  processing results. It is intentionally not an Ingress target yet. Consumer failures do not
+  enter liveness.
 - Revocation projection: the `revocationProjection` component on `/actuator/health` reports
   `LOCAL_PROJECTION` or `POSTGRESQL_FALLBACK`; it is diagnostic and is not part of liveness.
 - Gateway readiness: `/actuator/health/readiness`; this checks the Gateway process. The deployment
@@ -584,6 +702,7 @@ kubectl describe deployment/api-gateway -n omnibus
 kubectl logs deployment/backend -n omnibus
 kubectl logs deployment/payment-service -n omnibus
 kubectl logs deployment/api-gateway -n omnibus
+kubectl logs statefulset/redis -n omnibus
 kubectl logs statefulset/kafka -n omnibus
 kubectl logs deployment/debezium-connect -n omnibus
 kubectl get job/debezium-register -n omnibus
@@ -606,6 +725,15 @@ kubectl rollout status deployment/api-gateway -n omnibus
 Rolling back or deleting the dark Payment Service leaves its additive `payment_service` schema in
 PostgreSQL. That dormant schema does not affect Core and should be retained for a later rollout;
 schema removal is a separate destructive operation and is not part of application rollback.
+
+The Redis StatefulSet and PVC are also additive and can remain during an application rollback.
+However, this release changes Debezium routing for `public.reservation`: those records move from
+`omnibus.cache-invalidation` to `omnibus.reservations`. A rollback to a Core image that does not
+subscribe to the reservations topic must restore the previous connector configuration as well.
+Until then, the 30-second Trip Search TTL still bounds stale display, but reservation changes no
+longer trigger immediate invalidation in that old image. Do not delete the Redis PVC as part of a
+normal rollback; pending deadlines are harmless and the current version rebuilds them from
+PostgreSQL when redeployed.
 
 If the first Gateway release must be bypassed before it has usable revision history, temporarily
 restore the previous direct-backend route:
@@ -635,7 +763,8 @@ kubectl exec -n omnibus statefulset/postgres -- \
 The supplied PostgreSQL StatefulSet uses a single `local-path` volume. It is suitable for the
 documented single-node k3s deployment, but it is not a highly available database or a backup
 strategy. The same limitation applies to the one-broker Kafka StatefulSet and its 2 GiB
-`local-path` volume.
+`local-path` volume and to the single Redis StatefulSet. Redis deadline data does not require a
+separate backup because Core reconstructs it from pending PostgreSQL reservations at startup.
 
 ## Key rotation
 

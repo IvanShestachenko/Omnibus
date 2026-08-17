@@ -76,6 +76,7 @@ public class PaymentApplicationService {
         }
 
         PaymentSnapshot payment = ensureGatewaySession(initiated.payment());
+        payment = reconcileInitiationFence(payment, userId);
         return new InitiatedPayment(payment, initiated.created());
     }
 
@@ -167,10 +168,68 @@ public class PaymentApplicationService {
             throw new PaymentOperationException(
                     PaymentOperationException.Reason.GATEWAY_BAD_RESPONSE);
         }
-        return transactions.attachGatewaySession(
-                payment.paymentToken(),
-                payment.userId(),
-                session.externalTransactionId());
+        PaymentSnapshot attached =
+                transactions.attachGatewaySession(
+                        payment.paymentToken(),
+                        payment.userId(),
+                        session.externalTransactionId());
+        if (attached.status() == PaymentStatus.COMPLETED) {
+            return attached;
+        }
+        if (attached.status() != PaymentStatus.PENDING
+                || !session.externalTransactionId().equals(attached.externalTransactionId())) {
+            cancelProviderSession(payment.paymentToken(), session.externalTransactionId());
+            throw new PaymentOperationException(
+                    PaymentOperationException.Reason.PAYMENT_STATE_CONFLICT);
+        }
+        return attached;
+    }
+
+    private PaymentSnapshot reconcileInitiationFence(PaymentSnapshot payment, Long userId) {
+        if (payment.status() != PaymentStatus.PENDING
+                || payment.externalTransactionId() == null) {
+            return payment;
+        }
+
+        try {
+            requireCurrentEligibility(payment, userId);
+            return payment;
+        } catch (PaymentOperationException exception) {
+            if (!definitivelyClosed(exception.reason())) {
+                throw exception;
+            }
+
+            cancelProviderSession(
+                    payment.paymentToken(), payment.externalTransactionId());
+            PaymentSnapshot cancelled =
+                    transactions.cancelPending(
+                            payment.paymentToken(),
+                            payment.userId(),
+                            "Reservation closed while the provider session was opening");
+            if (cancelled.status() == PaymentStatus.COMPLETED) {
+                return cancelled;
+            }
+            throw exception;
+        }
+    }
+
+    private boolean definitivelyClosed(PaymentOperationException.Reason reason) {
+        return switch (reason) {
+            case CORE_NOT_FOUND,
+                    CORE_FORBIDDEN,
+                    CORE_EXPIRED,
+                    CORE_NOT_PAYABLE,
+                    OWNERSHIP_MISMATCH -> true;
+            default -> false;
+        };
+    }
+
+    private void cancelProviderSession(UUID idempotencyKey, String externalTransactionId) {
+        try {
+            paymentGateway.cancel(idempotencyKey, externalTransactionId);
+        } catch (PaymentGatewayException exception) {
+            throw mapGatewayFailure(exception);
+        }
     }
 
     private PaymentEligibility fetchEligibility(Long reservationId) {

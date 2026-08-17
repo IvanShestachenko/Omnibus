@@ -97,7 +97,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ReservationExpiredException.class)
     public ResponseEntity<ApiError> handleReservationExpired(ReservationExpiredException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
+        return ResponseEntity.status(HttpStatus.GONE)
                 .body(new ApiError("Reservation expired", ex.getMessage()));
     }
 

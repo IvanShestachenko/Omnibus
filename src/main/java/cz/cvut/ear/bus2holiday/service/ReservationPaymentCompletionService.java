@@ -93,6 +93,21 @@ public class ReservationPaymentCompletionService {
         }
 
         TripStatus tripStatus = reservation.getTrip().getStatus();
+        if (reservation.getCreatedAt() == null
+                || !payment.paidAt()
+                        .isBefore(
+                                reservation
+                                        .getCreatedAt()
+                                        .plus(ReservationPaymentPolicy.PAYMENT_WINDOW))) {
+            reservation.setStatus(ReservationStatus.TIMED_OUT);
+            return record(
+                    payment,
+                    Result.refundRequired(
+                            "payment_after_reservation_deadline",
+                            ReservationStatus.TIMED_OUT,
+                            tripStatus));
+        }
+
         if (CONFIRMABLE_TRIP_STATUSES.contains(tripStatus)) {
             reservation.setStatus(ReservationStatus.CONFIRMED);
             return record(payment, Result.confirmed(tripStatus));

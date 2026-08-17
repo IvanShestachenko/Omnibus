@@ -63,6 +63,13 @@ public class PaymentTransactionService {
                 .map(PaymentSnapshot::from);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<PaymentSnapshot> findLatestByReservationId(Long reservationId) {
+        return paymentRepository
+                .findFirstByReservationIdOrderByCreatedAtDesc(reservationId)
+                .map(PaymentSnapshot::from);
+    }
+
     @Transactional
     public PaymentSnapshot attachGatewaySession(
             UUID paymentToken,

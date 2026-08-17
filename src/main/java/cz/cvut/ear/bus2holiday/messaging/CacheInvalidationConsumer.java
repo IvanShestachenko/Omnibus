@@ -36,7 +36,11 @@ public class CacheInvalidationConsumer {
     }
 
     @KafkaListener(
-            topics = {"${app.cdc.topic}", "${app.cdc.heartbeat-topic}"},
+            topics = {
+                "${app.cdc.topic}",
+                "${app.cdc.reservations-topic}",
+                "${app.cdc.heartbeat-topic}"
+            },
             groupId = "${app.cdc.consumer-group-id}")
     public void onDatabaseChanges(
             List<ConsumerRecord<byte[], byte[]>> records,
