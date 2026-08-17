@@ -38,6 +38,18 @@ server:
   shutdown: graceful
 
 app:
+  reservation-timeout:
+    enabled: ${RESERVATION_TIMEOUT_ENABLED:false}
+    scheduled-queue-key: ${RESERVATION_TIMEOUT_SCHEDULED_QUEUE:omnibus:reservation-timeouts:scheduled}
+    processing-queue-key: ${RESERVATION_TIMEOUT_PROCESSING_QUEUE:omnibus:reservation-timeouts:processing}
+    wakeup-topic: ${RESERVATION_TIMEOUT_WAKEUP_TOPIC:omnibus:reservation-timeouts:wakeup}
+    processing-lease: ${RESERVATION_TIMEOUT_PROCESSING_LEASE:30s}
+    retry-delay: ${RESERVATION_TIMEOUT_RETRY_DELAY:30s}
+    recovery-interval: ${RESERVATION_TIMEOUT_RECOVERY_INTERVAL:30s}
+    reconciliation-interval: ${RESERVATION_TIMEOUT_RECONCILIATION_INTERVAL:60s}
+    redis:
+      address: ${RESERVATION_TIMEOUT_REDIS_ADDRESS:redis://localhost:6379}
+      password: ${RESERVATION_TIMEOUT_REDIS_PASSWORD:}
   cache:
     trip-search:
       enabled: ${TRIP_SEARCH_CACHE_ENABLED:true}
@@ -46,6 +58,7 @@ app:
   cdc:
     enabled: ${CDC_ENABLED:false}
     topic: ${CDC_TOPIC:omnibus.cache-invalidation}
+    reservations-topic: ${RESERVATIONS_CDC_TOPIC:omnibus.reservations}
     heartbeat-topic: ${CDC_HEARTBEAT_TOPIC:__debezium-heartbeat.omnibus-cdc}
     instance-id: ${CDC_INSTANCE_ID:${HOSTNAME:local}}
     # A startup UUID also covers a container restart inside the same Kubernetes pod: every
@@ -87,7 +100,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db,paymentCdc
+          include: readinessState,db,paymentCdc,reservationTimeout
         liveness:
           include: livenessState
   health:

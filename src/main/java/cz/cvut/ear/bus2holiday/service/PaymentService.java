@@ -46,6 +46,12 @@ public class PaymentService {
             return;
         }
 
+        if (reservation.getStatus() == ReservationStatus.TIMED_OUT
+                || reservation.getStatus() == ReservationStatus.EXPIRED) {
+            throw new ReservationExpiredException(
+                    "The 10-minute payment window has expired");
+        }
+
         if (reservation.getStatus() != ReservationStatus.PENDING) {
             throw new IllegalStateException(
                     "Reservation is not in PENDING state. Current status: "
@@ -76,10 +82,10 @@ public class PaymentService {
                 paymentRepo.saveAll(existingPayments);
             }
 
-            reservation.setStatus(ReservationStatus.EXPIRED);
+            reservation.setStatus(ReservationStatus.TIMED_OUT);
             reservationRepo.save(reservation);
             throw new ReservationExpiredException(
-                    "The 15-minute payment window has expired");
+                    "The 10-minute payment window has expired");
         }
 
         boolean hasPaymentInProgress =

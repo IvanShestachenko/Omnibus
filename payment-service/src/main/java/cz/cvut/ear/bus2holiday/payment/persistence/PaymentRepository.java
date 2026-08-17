@@ -26,6 +26,8 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     Optional<Payment> findFirstByReservationIdAndStatusIn(
             Long reservationId, Collection<PaymentStatus> statuses);
 
+    Optional<Payment> findFirstByReservationIdOrderByCreatedAtDesc(Long reservationId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query(
             """

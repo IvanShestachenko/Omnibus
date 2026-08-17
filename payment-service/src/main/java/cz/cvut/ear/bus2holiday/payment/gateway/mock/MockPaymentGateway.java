@@ -62,6 +62,15 @@ public class MockPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public void cancel(UUID idempotencyKey, String externalTransactionId) {
+        if (idempotencyKey == null
+                || externalTransactionId == null
+                || !externalTransactionId.startsWith(DECLINE_PREFIX)) {
+            throw new PaymentGatewayException(PaymentGatewayException.Reason.INVALID_SESSION);
+        }
+    }
+
+    @Override
     public GatewayRefundResult refund(
             UUID idempotencyKey,
             String externalTransactionId,

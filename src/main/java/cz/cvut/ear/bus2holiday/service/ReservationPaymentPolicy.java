@@ -4,7 +4,7 @@ import java.time.Duration;
 
 final class ReservationPaymentPolicy {
 
-    static final Duration PAYMENT_WINDOW = Duration.ofMinutes(15);
+    static final Duration PAYMENT_WINDOW = Duration.ofMinutes(10);
 
     private ReservationPaymentPolicy() {}
 }

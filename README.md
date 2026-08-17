@@ -54,6 +54,7 @@ This project is built around a live, complex search and booking algorithm for tr
 | **PostgreSQL** | 15 | Primary database |
 | **Flyway** | 11.x | Versioned database schema migrations |
 | **Caffeine** | Spring Boot managed | Per-pod Trip Search and account-state caches |
+| **Redis** | 7.2 | Durable distributed reservation deadline queue |
 | **Kafka** | 4.1.2 | Broadcast transport for cache invalidation |
 | **Debezium** | 3.5.2.Final | PostgreSQL WAL change-data capture |
 | **Lombok** | 1.18 | Boilerplate reduction |
@@ -114,7 +115,7 @@ nss/
 │   └── package.json              # Frontend dependencies and run scripts
 ├── deploy/debezium/              # PostgreSQL CDC connector configuration
 ├── k8s/                          # k3s runtime manifests
-├── docker-compose.yml            # Backend, PostgreSQL, Kafka, and Debezium
+├── docker-compose.yml            # Backend, PostgreSQL, Redis, Kafka, and Debezium
 ├── Dockerfile                    # Backend Docker build instructions
 └── pom.xml                       # Maven build descriptor
 ```
@@ -133,8 +134,8 @@ nss/
 
 ### Option A — Docker Compose (Recommended)
 
-Starts PostgreSQL, single-node Kafka, Debezium Connect, the Core Backend, and the dark Payment
-Service in one command:
+Starts PostgreSQL, Redis, single-node Kafka, Debezium Connect, the Core Backend, and the dark
+Payment Service in one command:
 
 ```bash
 mkdir -p .local/keys
@@ -394,10 +395,11 @@ rollout procedure, backup, rollback, and key rotation.
 ![Component Diagram - microservices, Caffeine in-memory cache](Component%20Diagram%20-%20microservices,%20Caffeine%20in-memory%20cache.jpg)
 
 The current deployable system is a Spring Boot modular Core behind a Spring Cloud API Gateway plus
-an internal-only Payment Service, with a React SPA, PostgreSQL, RS256 authentication, bounded
-in-memory Gateway rate-limit state, and manifests for a single-node k3s deployment. The diagram is
-the target architecture; the Trip Search → Caffeine → Debezium/Kafka vertical slice is executable
-in Compose and k3s, while Payment traffic is not routed publicly yet.
+an internal-only Payment Service, with a React SPA, PostgreSQL, Redis, RS256 authentication,
+bounded in-memory Gateway rate-limit state, and manifests for a single-node k3s deployment. The
+diagram is the target architecture; the Trip Search → Caffeine → Debezium/Kafka and distributed
+reservation-timeout vertical slices are executable in Compose and k3s, while Payment traffic is
+not routed publicly yet.
 
 Already implemented:
 
@@ -410,6 +412,19 @@ Already implemented:
 - **Local Trip Search cache with broadcast invalidation:** Every backend pod owns a bounded
   Caffeine cache. Debezium publishes changes from search-related PostgreSQL tables to one Kafka
   topic, and a unique consumer group per pod makes every replica invalidate its local copy.
+- **Distributed reservation timeout:** Creating a reservation persists it and schedules an
+  absolute ten-minute deadline in Redis after the PostgreSQL transaction commits. Redis Pub/Sub
+  wakes every backend pod, while one atomic Lua lease plus a PostgreSQL row lock makes the
+  effective `PENDING` → `TIMED_OUT` transition single-owner and idempotent. Startup and periodic
+  reconciliation restore missing deadlines from PostgreSQL after Redis loss or a
+  scheduler-disabled deployment.
+- **Timeout payment reconciliation:** Debezium routes reservation lifecycle changes to a dedicated
+  Kafka topic. One Payment Service replica reconciles a timed-out reservation with its local
+  payment and provider session. A separate delayed retry topic covers payment/session creation
+  racing the timeout without blocking later reservation events. An unfinished attached session is
+  cancelled or marked failed; a provider success is persisted as `COMPLETED` and enters the
+  existing payment CDC and refund-outbox lane, so timeout handling does not introduce a second
+  refund owner.
 - **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
 - **Dark Payment Service deployment:** The isolated Payment Service runs behind an internal-only

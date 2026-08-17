@@ -12,9 +12,11 @@ import cz.cvut.ear.bus2holiday.model.*;
 import cz.cvut.ear.bus2holiday.model.enums.CancelReason;
 import cz.cvut.ear.bus2holiday.model.enums.PaymentStatus;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
+import cz.cvut.ear.bus2holiday.reservation.timeout.ReservationTimeoutRequestedEvent;
 
 import jakarta.persistence.EntityNotFoundException;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +41,7 @@ public class ReservationService {
     private final RouteStopRepository routeStopRepo;
     private final PaymentRepository paymentRepo;
     private final PaymentRefundCommandService refundCommandService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ReservationService(
             ReservationRepository reservationRepo,
@@ -47,7 +50,8 @@ public class ReservationService {
             UserRepository userRepo,
             RouteStopRepository routeStopRepo,
             PaymentRepository paymentRepo,
-            PaymentRefundCommandService refundCommandService) {
+            PaymentRefundCommandService refundCommandService,
+            ApplicationEventPublisher eventPublisher) {
         this.reservationRepo = reservationRepo;
         this.passengerRepo = passengerRepo;
         this.tripRepo = tripRepo;
@@ -55,6 +59,7 @@ public class ReservationService {
         this.routeStopRepo = routeStopRepo;
         this.paymentRepo = paymentRepo;
         this.refundCommandService = refundCommandService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -180,7 +185,16 @@ public class ReservationService {
         reservation.setTotalAmount(totalAmount);
         reservation.setPassengers(passengers);
 
-        return reservationRepo.save(reservation);
+        Reservation saved = reservationRepo.saveAndFlush(reservation);
+        if (saved.getCreatedAt() == null) {
+            throw new IllegalStateException("Reservation creation timestamp was not generated");
+        }
+
+        eventPublisher.publishEvent(
+                new ReservationTimeoutRequestedEvent(
+                        saved.getId(),
+                        saved.getCreatedAt().plus(ReservationPaymentPolicy.PAYMENT_WINDOW)));
+        return saved;
     }
 
     @Transactional(readOnly = true)
