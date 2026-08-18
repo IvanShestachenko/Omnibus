@@ -392,7 +392,7 @@ services:
           --username "$$POSTGRES_USER" \
           --dbname "$$POSTGRES_DB" \
           --set ON_ERROR_STOP=1 \
-          --command "UPDATE reservation SET updated_at = updated_at WHERE status = 'TIMED_OUT';"
+          --command "UPDATE reservation SET updated_at = updated_at WHERE status IN ('TIMED_OUT', 'CANCELLED');"
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777

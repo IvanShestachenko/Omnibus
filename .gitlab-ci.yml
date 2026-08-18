@@ -299,12 +299,12 @@ deploy-k3s:
       kubectl apply -f k8s/debezium-register-job.yaml
       kubectl wait --for=condition=complete job/debezium-register -n omnibus --timeout=180s
       # snapshot.mode=no_data does not emit rows changed before the connector publication was
-      # updated. Idempotent no-op updates republish durable commands and timeout states after the
-      # connector task is ready.
+      # updated. Idempotent no-op updates republish durable commands and terminal reservation
+      # states after the connector task is ready.
       kubectl exec statefulset/postgres -n omnibus -- sh -ec \
         'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
           -c "UPDATE payment_refund_command SET requested_at = requested_at;" \
-          -c "UPDATE reservation SET updated_at = updated_at WHERE status = '\''TIMED_OUT'\'';"'
+          -c "UPDATE reservation SET updated_at = updated_at WHERE status IN ('\''TIMED_OUT'\'', '\''CANCELLED'\'');"'
       # The connector is created after Flyway on a fresh cluster. Replace every backend pod once
       # so no local cache entry loaded during that bootstrap interval can survive.
       kubectl rollout restart deployment/backend -n omnibus

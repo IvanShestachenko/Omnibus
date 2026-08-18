@@ -72,7 +72,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db,paymentRefundCommands,reservationTimeouts
+          include: readinessState,db,paymentRefundCommands,reservationClosures
         liveness:
           include: livenessState
   health:

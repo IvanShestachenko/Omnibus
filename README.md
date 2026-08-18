@@ -418,13 +418,13 @@ Already implemented:
   effective `PENDING` → `TIMED_OUT` transition single-owner and idempotent. Startup and periodic
   reconciliation restore missing deadlines from PostgreSQL after Redis loss or a
   scheduler-disabled deployment.
-- **Timeout payment reconciliation:** Debezium routes reservation lifecycle changes to a dedicated
-  Kafka topic. One Payment Service replica reconciles a timed-out reservation with its local
-  payment and provider session. A separate delayed retry topic covers payment/session creation
-  racing the timeout without blocking later reservation events. An unfinished attached session is
-  cancelled or marked failed; a provider success is persisted as `COMPLETED` and enters the
-  existing payment CDC and refund-outbox lane, so timeout handling does not introduce a second
-  refund owner.
+- **Reservation closure payment reconciliation:** Debezium routes reservation lifecycle changes
+  to a dedicated Kafka topic. One Payment Service replica reconciles a `TIMED_OUT` or `CANCELLED`
+  reservation with its local payment and provider session. A separate delayed retry topic covers
+  payment/session creation racing the closure without blocking later reservation events. An
+  unfinished attached session is cancelled or marked failed; a provider success is persisted as
+  `COMPLETED` and enters the existing payment CDC and refund-outbox lane, so closure handling does
+  not introduce a second refund owner.
 - **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
 - **Dark Payment Service deployment:** The isolated Payment Service runs behind an internal-only

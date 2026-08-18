@@ -15,12 +15,12 @@ import java.util.concurrent.TimeoutException;
         prefix = "payment.reservations",
         name = "enabled",
         havingValue = "true")
-public class ReservationTimeoutRetryPublisher {
+public class ReservationClosureRetryPublisher {
 
     private final KafkaTemplate<byte[], byte[]> kafkaTemplate;
     private final String retryTopic;
 
-    public ReservationTimeoutRetryPublisher(
+    public ReservationClosureRetryPublisher(
             KafkaTemplate<byte[], byte[]> kafkaTemplate,
             @Value("${payment.reservations.retry-topic}") String retryTopic) {
         this.kafkaTemplate = kafkaTemplate;
@@ -34,12 +34,12 @@ public class ReservationTimeoutRetryPublisher {
                     .get(10L, TimeUnit.SECONDS);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new ReservationTimeoutPaymentException(
-                    "Reservation timeout retry publication was interrupted",
+            throw new ReservationClosurePaymentException(
+                    "Reservation closure retry publication was interrupted",
                     exception);
         } catch (ExecutionException | TimeoutException exception) {
-            throw new ReservationTimeoutPaymentException(
-                    "Reservation timeout retry could not be published",
+            throw new ReservationClosurePaymentException(
+                    "Reservation closure retry could not be published",
                     exception);
         }
     }
