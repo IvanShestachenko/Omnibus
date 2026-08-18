@@ -10,13 +10,13 @@ import java.util.Comparator;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-@Component("reservationTimeouts")
-public class ReservationTimeoutHealthIndicator implements HealthIndicator {
+@Component("reservationClosures")
+public class ReservationClosureHealthIndicator implements HealthIndicator {
 
     private final boolean enabled;
     private final ConcurrentMap<RecordKey, Failure> failures = new ConcurrentHashMap<>();
 
-    public ReservationTimeoutHealthIndicator(
+    public ReservationClosureHealthIndicator(
             @Value("${payment.reservations.enabled:false}") boolean enabled) {
         this.enabled = enabled;
     }

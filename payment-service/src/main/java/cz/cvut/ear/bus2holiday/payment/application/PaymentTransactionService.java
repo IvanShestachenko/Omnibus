@@ -64,9 +64,9 @@ public class PaymentTransactionService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<PaymentSnapshot> findLatestByReservationId(Long reservationId) {
+    public Optional<PaymentSnapshot> findActiveByReservationId(Long reservationId) {
         return paymentRepository
-                .findFirstByReservationIdOrderByCreatedAtDesc(reservationId)
+                .findFirstByReservationIdAndStatusIn(reservationId, ACTIVE_STATUSES)
                 .map(PaymentSnapshot::from);
     }
 
@@ -119,6 +119,7 @@ public class PaymentTransactionService {
         switch (gatewayState) {
             case SUCCEEDED -> payment.complete();
             case DECLINED -> payment.fail("Payment method was declined");
+            case CANCELLED -> payment.cancel("Payment provider session was cancelled");
             case REQUIRES_ACTION -> {
                 return PaymentSnapshot.from(payment);
             }

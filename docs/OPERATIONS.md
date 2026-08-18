@@ -31,7 +31,7 @@ The backend has no packaged database password or JWT signing key. Set:
   shared by all of its replicas when refund-command consumption is enabled;
 - Payment Service uses `PAYMENT_RESERVATIONS_ENABLED`, `PAYMENT_RESERVATIONS_TOPIC`,
   `PAYMENT_RESERVATIONS_RETRY_TOPIC`, and one stable `PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID`
-  shared by all replicas when timeout reconciliation is enabled;
+  shared by all replicas when reservation-closure reconciliation is enabled;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
 
 Never use the test fixture keypair from `src/test/resources` outside automated tests. It is
@@ -82,7 +82,8 @@ Redis uses append-only persistence with `appendfsync everysec` and refuses write
 evicting deadline entries. Compose creates the Kafka topics, starts Core and Payment Service so
 both Flyway schemas exist, and then idempotently registers the Debezium connector. A one-shot
 PostgreSQL container then republishes refund commands created by migration backfill and
-`TIMED_OUT` reservations changed before the updated `no_data` connector was running.
+`TIMED_OUT` or `CANCELLED` reservations changed before the updated `no_data` connector was
+running.
 A final synthetic bootstrap event clears Trip Search entries loaded before replication-slot
 creation. The k3s pipeline performs the same refund-command republish and closes the Trip Search
 bootstrap window by replacing every backend pod after connector registration. This republish makes
@@ -153,7 +154,7 @@ slot can become invalid. Stop Connect, delete and recreate only `omnibus_cache_s
 the idempotent connector registration. Do not drop the slot during an ordinary application
 rollback.
 
-## Reservation timeout and payment reconciliation
+## Reservation closure and payment reconciliation
 
 The reservation payment window is ten minutes. During reservation creation, Core commits the new
 `PENDING` row to PostgreSQL and an `AFTER_COMMIT` listener then adds its absolute deadline to a
@@ -180,42 +181,53 @@ readiness component `reservationTimeout` reports Redis failures and keeps a fail
 visible until that same task succeeds; liveness remains independent so Kubernetes drains a broken
 pod without forcing a restart loop.
 
-Debezium publishes the resulting reservation row change to `omnibus.reservations`. All Payment
-Service replicas share `omnibus-payment-reservation-lifecycle-v1`, so exactly one active replica
-handles a record at a time. Only `TIMED_OUT` events cause payment work:
+Debezium publishes reservation row changes to `omnibus.reservations`. All Payment Service replicas
+share `omnibus-payment-reservation-lifecycle-v1`, so exactly one active replica handles a record at
+a time. Only `TIMED_OUT` and `CANCELLED` events cause payment work; other current or future Core
+statuses are ignored without poisoning the partition:
 
-- no payment row exists: durably copy the event to `omnibus.reservation-timeout-retry` and
+- no active `PENDING` or `COMPLETED` payment row exists: durably copy the event to
+  `omnibus.reservation-timeout-retry` and
   acknowledge the main topic; the retry lane waits only for the remainder of 30 seconds from the
-  reservation transition, then checks again;
+  reservation transition, then checks again and acknowledges if no active payment appeared; this
+  also covers an existing `FAILED`, `CANCELLED`, or `REFUNDED` payment history;
 - the payment is `PENDING` without an attached provider session: use the same delayed retry lane
   and never claim local cancellation, because `openSession` may already be running outside the
   database transaction;
-- the provider still requires action: cancel the provider session, then mark it `CANCELLED`;
-- the provider reports a decline or invalid terminal result: mark it `FAILED`;
+- the provider still requires action: cancel the provider session authoritatively, then mark it
+  `CANCELLED` with a reason matching the reservation closure;
+- the provider reports that the session is already cancelled: converge the local payment to
+  `CANCELLED`; this recovers a crash between remote cancellation and the local database commit;
+- the provider reports a decline or that the session does not exist: mark it `FAILED`; malformed
+  or ambiguous responses stay unacknowledged and retry;
 - the provider reports success: persist `COMPLETED`; the existing payment CDC consumer in Core
   records `REFUND_REQUIRED` and the existing outbox commands the refund;
-- the payment is already `COMPLETED`: do not refund directly from the timeout consumer; wait for
-  the same Core settlement and refund-outbox lane;
-- the payment is already `FAILED`, `CANCELLED`, or `REFUNDED`: acknowledge as terminal.
+- the payment is already `COMPLETED`: do not refund directly from the closure consumer; wait for
+  the same Core settlement and refund-outbox lane.
 
 This separation gives the provider-success fact one owner and the refund command one durable
-owner. The timeout consumer never performs a direct refund, which avoids racing the existing
+owner. The closure consumer never performs a direct refund, which avoids racing the existing
 payment-completion consumer and issuing two refunds. Kafka delivery is at least once; database
 state checks, the provider payment ID, and the existing refund-command idempotency make replays
 safe. Publishing the delayed copy completes before the main offset is acknowledged; a crash can
 produce a duplicate retry record, which is harmless. The separate retry partition may wait up to
 30 seconds without blocking later records in `omnibus.reservations`; historical rollout events use
 their old `updated_at` and are checked immediately. If no provider ID is attached after the grace
-period, the local payment remains `PENDING` for webhook/operator reconciliation instead of making
-a false cancellation claim. Other processing failures are not acknowledged and are retried
-indefinitely. The Payment Service readiness component `reservationTimeouts` fails until a later
-successful retry of the same topic/partition/offset; traffic in the other timeout lane cannot
-hide that failure.
+period, the local payment remains `PENDING` instead of making a false cancellation claim. The retry
+record stays unacknowledged, so a later database repair can converge it and the unresolved
+financial state remains operationally visible. Other processing failures are also retried
+indefinitely. The Payment Service readiness component `reservationClosures` fails until a later
+successful retry of the same topic/partition/offset; traffic in the other closure lane cannot hide
+that failure.
+
+The physical retry topic keeps its historical name `omnibus.reservation-timeout-retry`. Renaming
+it would require a separate topic-and-offset migration without changing business behavior; the
+logical consumer, health component, and logs use the narrower `reservation closure` terminology.
 
 Payment initiation also closes the cross-service race around the ten-minute boundary. After a
 provider session is attached, Payment Service asks Core for current eligibility again. A definite
 closure cancels the provider session first and only then changes local `PENDING` to `CANCELLED`.
-While `openSession` is in flight, timeout handling deliberately leaves the no-session row
+While `openSession` is in flight, closure handling deliberately leaves the no-session row
 `PENDING`; the delayed retry and the post-attachment Core check reconcile it once the provider ID
 is visible. Provider cancellation is an authoritative port contract: ambiguous or
 already-successful cancellation must fail and be reconciled, never be reported locally as
@@ -249,7 +261,7 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --topic omnibus.reservation-timeout-retry \
   --from-beginning
 curl --fail --silent http://localhost:8080/actuator/health/reservationTimeout | jq
-curl --fail --silent http://localhost:8082/actuator/health/reservationTimeouts | jq
+curl --fail --silent http://localhost:8082/actuator/health/reservationClosures | jq
 ```
 
 ## Payment completion CDC flow
@@ -680,7 +692,7 @@ and both the Gateway and Payment Service receive only `public.pem`, never the JW
 - Backend readiness: `/actuator/health/readiness`; this includes PostgreSQL connectivity, payment
   CDC processing, and the Redis-backed reservation-timeout worker.
 - Payment Service readiness: `/actuator/health/readiness`; this includes its isolated schema's
-  PostgreSQL connectivity plus the latest `paymentRefundCommands` and `reservationTimeouts`
+  PostgreSQL connectivity plus the latest `paymentRefundCommands` and `reservationClosures`
   processing results. It is intentionally not an Ingress target yet. Consumer failures do not
   enter liveness.
 - Revocation projection: the `revocationProjection` component on `/actuator/health` reports

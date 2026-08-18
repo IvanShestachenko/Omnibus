@@ -18,21 +18,21 @@ import java.util.Optional;
         prefix = "payment.reservations",
         name = "enabled",
         havingValue = "true")
-public class ReservationTimeoutConsumer {
+public class ReservationClosureConsumer {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ReservationTimeoutConsumer.class);
+    private static final Logger LOG = LoggerFactory.getLogger(ReservationClosureConsumer.class);
     private static final Duration INITIATION_RACE_GRACE = Duration.ofSeconds(30);
 
-    private final ReservationTimedOutEventParser parser;
-    private final ReservationTimeoutApplicationService applicationService;
-    private final ReservationTimeoutHealthIndicator healthIndicator;
-    private final ReservationTimeoutRetryPublisher retryPublisher;
+    private final ReservationClosureEventParser parser;
+    private final ReservationClosurePaymentReconciliationService applicationService;
+    private final ReservationClosureHealthIndicator healthIndicator;
+    private final ReservationClosureRetryPublisher retryPublisher;
 
-    public ReservationTimeoutConsumer(
-            ReservationTimedOutEventParser parser,
-            ReservationTimeoutApplicationService applicationService,
-            ReservationTimeoutHealthIndicator healthIndicator,
-            ReservationTimeoutRetryPublisher retryPublisher) {
+    public ReservationClosureConsumer(
+            ReservationClosureEventParser parser,
+            ReservationClosurePaymentReconciliationService applicationService,
+            ReservationClosureHealthIndicator healthIndicator,
+            ReservationClosureRetryPublisher retryPublisher) {
         this.parser = parser;
         this.applicationService = applicationService;
         this.healthIndicator = healthIndicator;
@@ -42,7 +42,7 @@ public class ReservationTimeoutConsumer {
     @KafkaListener(
             topics = "${payment.reservations.topic}",
             groupId = "${payment.reservations.consumer-group-id}",
-            containerFactory = "reservationTimeoutKafkaListenerContainerFactory")
+            containerFactory = "reservationClosureKafkaListenerContainerFactory")
     public void onReservationChange(ConsumerRecord<byte[], byte[]> record) throws IOException {
         process(record, true);
     }
@@ -50,7 +50,7 @@ public class ReservationTimeoutConsumer {
     @KafkaListener(
             topics = "${payment.reservations.retry-topic}",
             groupId = "${payment.reservations.consumer-group-id}-retry",
-            containerFactory = "reservationTimeoutKafkaListenerContainerFactory")
+            containerFactory = "reservationClosureKafkaListenerContainerFactory")
     public void onReservationRetry(ConsumerRecord<byte[], byte[]> record) throws IOException {
         process(record, false);
     }
@@ -58,15 +58,20 @@ public class ReservationTimeoutConsumer {
     private void process(ConsumerRecord<byte[], byte[]> record, boolean initial)
             throws IOException {
         try {
-            Optional<ReservationTimedOutEvent> parsed = parser.parse(record.value());
+            Optional<ReservationClosureEvent> parsed = parser.parse(record.value());
             if (parsed.isPresent()) {
-                ReservationTimedOutEvent event = parsed.orElseThrow();
+                ReservationClosureEvent event = parsed.orElseThrow();
                 if (!initial) {
                     awaitInitiationRace(event);
                 }
-                ReservationTimeoutApplicationService.Result result = reconcile(event);
+                ReservationClosurePaymentReconciliationService.Result result = reconcile(event);
                 if (initial && result.requiresDelayedRetry()) {
                     retryPublisher.publish(record);
+                }
+                if (!initial && result.requiresManualReconciliation()) {
+                    throw new ReservationClosurePaymentException(
+                            "Payment provider session is still not attached after the "
+                                    + "initiation race window");
                 }
             }
             healthIndicator.processingSucceeded(record);
@@ -76,20 +81,21 @@ public class ReservationTimeoutConsumer {
         }
     }
 
-    private ReservationTimeoutApplicationService.Result reconcile(
-            ReservationTimedOutEvent event) {
-        ReservationTimeoutApplicationService.Result result =
-                applicationService.reconcile(event.reservationId());
+    private ReservationClosurePaymentReconciliationService.Result reconcile(
+            ReservationClosureEvent event) {
+        ReservationClosurePaymentReconciliationService.Result result =
+                applicationService.reconcile(event.reservationId(), event.status());
         LOG.atInfo()
-                .addKeyValue("event.action", "reservation_timeout_payment_reconciled")
+                .addKeyValue("event.action", "reservation_closure_payment_reconciled")
                 .addKeyValue("reservation.id", event.reservationId())
+                .addKeyValue("reservation.status", event.status())
                 .addKeyValue("result", result)
-                .log("Reconciled payment after reservation timeout");
+                .log("Reconciled payment after reservation closure");
         return result;
     }
 
-    private void awaitInitiationRace(ReservationTimedOutEvent event) {
-        OffsetDateTime retryAt = event.timedOutAt().plus(INITIATION_RACE_GRACE);
+    private void awaitInitiationRace(ReservationClosureEvent event) {
+        OffsetDateTime retryAt = event.closedAt().plus(INITIATION_RACE_GRACE);
         long remainingMillis =
                 Duration.between(OffsetDateTime.now(ZoneOffset.UTC), retryAt).toMillis();
         long boundedDelay =
@@ -103,8 +109,8 @@ public class ReservationTimeoutConsumer {
             Thread.sleep(boundedDelay);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw new ReservationTimeoutPaymentException(
-                    "Reservation timeout retry was interrupted",
+            throw new ReservationClosurePaymentException(
+                    "Reservation closure retry was interrupted",
                     exception);
         }
     }

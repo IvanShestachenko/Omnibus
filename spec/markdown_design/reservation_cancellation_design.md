@@ -2,10 +2,11 @@
 
 This document specifies the technical design, business constraints, state machine transitions, and notification handling for reservation cancellations within the Omnibus system.
 
-> **Target-state design.** The refund and notification consumers described below are not all part
-> of the current deployable system. Core currently records refund-required payment outcomes but
-> does not yet send a durable refund command to Payment Service. See `docs/OPERATIONS.md` for the
-> implemented behavior.
+> **Implementation note.** The deployed teaching flow intentionally improves the sequence diagrams:
+> Core records the refund decision and a durable refund command in one transaction, then Debezium
+> delivers that command to Payment Service. The reservation-closure consumer reconciles unfinished
+> provider sessions but never creates a competing direct-refund path. Notification delivery remains
+> target-state work. See `docs/OPERATIONS.md` for the executable behavior.
 
 ---
 
@@ -35,10 +36,10 @@ The exact cause of cancellation is persisted in `reservation.cancel_reason` (`VA
 
 | Reason Enum | Trigger Scenario | Business Rules & Constraints | Financial & Notification Behavior |
 |---|---|---|---|
-| **`USER_INITIATED`** | Passenger cancels via SPA | Allowed **only for `CONFIRMED` status** AND **$\ge 15$ minutes** before departure (`boardingStop.departureTime - now >= 15 min`) AND **no passenger `is_boarded == true`**. If non-CONFIRMED, $< 15$ min, or boarded $\rightarrow$ **`409 Conflict`**. | Debezium CDC publishes `ReservationUpdated` (status: `CANCELLED`, reason: `USER_INITIATED`). Payment Service consumes event & triggers Stripe refund. Uses Brevo template `cancellation_user_initiated`. |
-| **`ADMIN_MANUAL_CANCEL`** | Customer Support / Admin cancels via Admin Panel | Allowed **only for `CONFIRMED` status** (no 15-min time limit), provided **no passenger `is_boarded == true`**. If non-CONFIRMED or boarded $\rightarrow$ **`409 Conflict`**. | Debezium CDC publishes `ReservationUpdated` (status: `CANCELLED`, reason: `ADMIN_MANUAL_CANCEL`). Payment Service consumes event & triggers Stripe refund. Uses Brevo template `cancellation_admin_manual`. |
-| **`TRIP_CANCELLED_CONFIRMED`** | Carrier / Admin cancels trip (`TripCancelledEvent`) | Bulk update performed **exclusively on `CONFIRMED`** reservations for that `trip_id` where **no passenger `is_boarded == true`**. | Debezium CDC publishes `ReservationUpdated` (status: `CANCELLED`, reason: `TRIP_CANCELLED_CONFIRMED`). Payment Service consumes event & triggers Stripe refund. Uses Brevo template `cancellation_trip_confirmed`. |
-| **`TRIP_CANCELLED_DURING_PAYMENT`** | Payment succeeds (`PaymentUpdated: COMPLETED`) for a cancelled trip | Evaluated when processing `PaymentUpdated (status: COMPLETED)` in Booking Module: if **`trip.status == 'CANCELLED'`**, reservation transitions from `PENDING` to `CANCELLED`. | Reservation status set to `CANCELLED` (reason: `TRIP_CANCELLED_DURING_PAYMENT`). Debezium CDC publishes `ReservationUpdated` event. Payment Service consumes event & triggers Stripe refund. Uses Brevo template `cancellation_trip_during_payment`. |
+| **`USER_INITIATED`** | Passenger cancels via SPA | Allowed **only for `CONFIRMED` status** AND **$\ge 15$ minutes** before departure (`boardingStop.departureTime - now >= 15 min`) AND **no passenger `is_boarded == true`**. If non-CONFIRMED, $< 15$ min, or boarded $\rightarrow$ **`409 Conflict`**. | Core writes the cancellation and any required refund command atomically. Payment Service reconciles an in-flight provider session from CDC. Notification template `cancellation_user_initiated` is target-state work. |
+| **`ADMIN_MANUAL_CANCEL`** | Customer Support / Admin cancels via Admin Panel | Allowed **only for `CONFIRMED` status** (no 15-min time limit), provided **no passenger `is_boarded == true`**. If non-CONFIRMED or boarded $\rightarrow$ **`409 Conflict`**. | The same Core-owned refund outbox must be used by the future admin path. Payment Service must not issue a second direct refund. Notification template `cancellation_admin_manual` is target-state work. |
+| **`TRIP_CANCELLED_CONFIRMED`** | Carrier / Admin cancels trip (`TripCancelledEvent`) | Bulk update performed **exclusively on `CONFIRMED`** reservations for that `trip_id` where **no passenger `is_boarded == true`**. | The future bulk path must create refund commands in the same transaction as the cancellations. Payment Service only executes those commands. Notification template `cancellation_trip_confirmed` is target-state work. |
+| **`TRIP_CANCELLED_DURING_PAYMENT`** | Payment succeeds (`PaymentUpdated: COMPLETED`) for a cancelled trip | Evaluated when processing `PaymentUpdated (status: COMPLETED)` in Booking Module: if **`trip.status == 'CANCELLED'`**, reservation transitions from `PENDING` to `CANCELLED`. | Core records `REFUND_REQUIRED` and the durable refund command atomically. Payment Service later executes the idempotent command. Notification template `cancellation_trip_during_payment` is target-state work. |
 
 ---
 
@@ -101,11 +102,14 @@ When `PaymentUpdated` (status: `COMPLETED`) CDC event is consumed by Booking Mod
 1. Queries `SELECT r.status AS resStatus, t.status AS tripStatus FROM reservation r JOIN trip t ON r.trip_id = t.id WHERE r.id = :resId`.
 2. **If `resStatus == 'TIMED_OUT'` (Unpaid Reservation 10-minute TTL expired prior to 3DS completion):**
    - Does **NOT** transition reservation to `CONFIRMED`. Leaves status as `TIMED_OUT`.
-   - Payment Service automatically handles refund upon consuming `ReservationUpdated (status: TIMED_OUT)` CDC event.
+   - Records `REFUND_REQUIRED` and a durable refund command in the same Core transaction.
+   - Payment Service's reservation-closure consumer handles only an unfinished provider session;
+     the refund-command consumer remains the single refund owner.
 3. **If `resStatus == 'PENDING'` AND `tripStatus == 'CANCELLED'` (Carrier cancelled trip during 3DS window):**
    - Sets `reservation.status = 'CANCELLED'` with `cancel_reason = 'TRIP_CANCELLED_DURING_PAYMENT'`.
    - Debezium CDC automatically captures this DB update and publishes `ReservationUpdated (status: CANCELLED, reason: TRIP_CANCELLED_DURING_PAYMENT)` to Kafka `reservations` topic.
-   - Payment Service consumes the `ReservationUpdated` event and triggers the Stripe refund.
+   - Records `REFUND_REQUIRED` and the refund command atomically; Payment Service consumes the
+     command and performs the provider refund idempotently.
 4. **If `resStatus == 'PENDING'` AND `tripStatus == 'SCHEDULED'` (Normal payment success):**
    - Sets `reservation.status = 'CONFIRMED'`.
 

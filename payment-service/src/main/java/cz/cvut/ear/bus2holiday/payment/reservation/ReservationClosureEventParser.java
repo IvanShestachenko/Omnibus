@@ -14,17 +14,18 @@ import java.util.Optional;
 import java.util.Set;
 
 @Component
-public class ReservationTimedOutEventParser {
+public class ReservationClosureEventParser {
 
     private static final Set<String> DATA_OPERATIONS = Set.of("c", "r", "u");
+    private static final Set<String> CLOSURE_STATUSES = Set.of("TIMED_OUT", "CANCELLED");
 
     private final ObjectMapper objectMapper;
 
-    public ReservationTimedOutEventParser(ObjectMapper objectMapper) {
+    public ReservationClosureEventParser(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
 
-    public Optional<ReservationTimedOutEvent> parse(byte[] value) throws IOException {
+    public Optional<ReservationClosureEvent> parse(byte[] value) throws IOException {
         if (value == null || value.length == 0) {
             return Optional.empty();
         }
@@ -55,21 +56,16 @@ public class ReservationTimedOutEventParser {
         }
 
         String statusText = requiredText(after, "status", 20);
-        ReservationStatus status;
-        try {
-            status = ReservationStatus.valueOf(statusText);
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException(
-                    "Unknown reservation status in CDC event: " + statusText,
-                    exception);
-        }
-        if (status != ReservationStatus.TIMED_OUT) {
+        if (!CLOSURE_STATUSES.contains(statusText)) {
+            // Payment Service owns only reservation-closing transitions. New unrelated Core
+            // statuses must not become poison records for this single-partition CDC topic.
             return Optional.empty();
         }
 
         return Optional.of(
-                new ReservationTimedOutEvent(
+                new ReservationClosureEvent(
                         requiredPositiveLong(after, "id"),
+                        ReservationStatus.valueOf(statusText),
                         requiredTimestamp(after, "updated_at")));
     }
 

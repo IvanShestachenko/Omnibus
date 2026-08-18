@@ -15,11 +15,11 @@ import org.springframework.util.backoff.FixedBackOff;
         prefix = "payment.reservations",
         name = "enabled",
         havingValue = "true")
-public class ReservationTimeoutKafkaListenerConfiguration {
+public class ReservationClosureKafkaListenerConfiguration {
 
     @Bean
     public ConcurrentKafkaListenerContainerFactory<Object, Object>
-            reservationTimeoutKafkaListenerContainerFactory(
+            reservationClosureKafkaListenerContainerFactory(
                     ConcurrentKafkaListenerContainerFactoryConfigurer configurer,
                     ConsumerFactory<Object, Object> consumerFactory) {
         ConcurrentKafkaListenerContainerFactory<Object, Object> factory =
