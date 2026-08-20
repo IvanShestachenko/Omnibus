@@ -34,6 +34,10 @@ management:
         include: health,info
 
 gateway:
+  cors:
+    # See the Core Backend's app.cors note: an unlisted Origin is answered with 403, and browsers
+    # attach Origin to same-origin non-GET requests too.
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:http://localhost:*,https://*.vercel.app}
   rate-limit:
     enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
     requests-per-window: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:5000}
