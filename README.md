@@ -115,7 +115,7 @@ nss/
 │   └── package.json              # Frontend dependencies and run scripts
 ├── deploy/debezium/              # PostgreSQL CDC connector configuration
 ├── k8s/                          # k3s runtime manifests
-├── docker-compose.yml            # Backend, PostgreSQL, Redis, Kafka, and Debezium
+├── docker-compose.yml            # Full local stack: frontend, gateway, backend, payment, infra
 ├── Dockerfile                    # Backend Docker build instructions
 └── pom.xml                       # Maven build descriptor
 ```
@@ -134,9 +134,10 @@ nss/
 
 ### Option A — Docker Compose (Recommended)
 
-Starts PostgreSQL, Redis, single-node Kafka, Debezium Connect, the Core Backend, and the dark
-Payment Service in one command:
+Brings up the whole stack in one command: PostgreSQL, Redis, single-node Kafka, Debezium
+Connect, the Core Backend, the dark Payment Service, the API Gateway, and the Vite frontend.
 
+**1. Generate a local JWT keypair:**
 ```bash
 mkdir -p .local/keys
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
@@ -144,23 +145,43 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
 openssl pkey -in .local/keys/jwt-private.pem -pubout \
   -out .local/keys/jwt-public.pem
 chmod 0600 .local/keys/jwt-private.pem
-
-cat > .env <<'EOF'
-POSTGRES_DB=appdb
-POSTGRES_USER=app
-POSTGRES_PASSWORD=replace-with-a-random-local-password
-JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
-JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
-INTERNAL_SYSTEM_TOKEN=replace-with-at-least-32-random-characters
-EOF
-
-docker compose up --build
-# Backend: http://localhost:8080
-# Payment Service (direct local access only): http://localhost:8082
 ```
 
-The `.env` and `.local/` paths are ignored by Git. Compose mounts the PEM files as
+**2. Create `.env` from the template and fill in the two secrets:**
+```bash
+cp .env.example .env
+openssl rand -hex 16   # -> POSTGRES_PASSWORD
+openssl rand -hex 32   # -> INTERNAL_SYSTEM_TOKEN
+```
+
+**3. Start everything:**
+```bash
+docker compose up --build
+```
+
+| Surface | URL | Notes |
+|---------|-----|-------|
+| Frontend | http://localhost:5173 | Vite dev server, hot reload from your working tree |
+| API Gateway | http://localhost:8080 | The only entry point the frontend uses |
+| Core Backend | http://localhost:8081 | Loopback-only, for probing during testing |
+| Payment Service | http://localhost:8082 | Dark service — not routed through the Gateway |
+| Debezium Connect | http://localhost:8083 | Connector status and CDC troubleshooting |
+
+The Gateway routes `/api/**` to the Core Backend and validates RS256 access tokens; the
+Payment Service is deliberately unreachable through it. The frontend therefore pays via the
+Core Backend (`POST /api/reservations/{id}/pay`), which calls the Payment Service internally
+using `INTERNAL_SYSTEM_TOKEN`. To exercise the Payment API directly, call
+`http://localhost:8082/api/payments`.
+
+`.env`, `.env.*`, and `.local/` are ignored by Git. Compose mounts the PEM files as
 read-only secrets; no signing key is included in the image or application JAR.
+
+`SPRING_PROFILES_ACTIVE=demo` in `.env.example` loads the synthetic dataset so there are
+trips to search and book immediately. Drop it for an empty, migration-only schema.
+
+The frontend service bind-mounts `./frontend` and keeps `node_modules` in a named volume, so
+the container never picks up host-platform rollup/esbuild binaries. After changing
+dependencies, refresh it with `docker compose run --rm frontend npm ci`.
 
 ---
 

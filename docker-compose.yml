@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     init: true
     ports:
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:-8081}:8080"
     depends_on:
       key-init:
         condition: service_completed_successfully
@@ -88,6 +88,66 @@ services:
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      key-init:
+        condition: service_completed_successfully
+      app:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      BACKEND_URI: http://app:8080
+      JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
+      GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:-5000}
+      GATEWAY_RATE_LIMIT_WINDOW: ${GATEWAY_RATE_LIMIT_WINDOW:-5m}
+      CONSOLE_LOG_STRUCTURED_FORMAT: ecs
+    volumes:
+      - jwt_public_key:/run/secrets/jwt:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  # Vite dev server, not a production image: sources are bind-mounted for hot reload and
+  # dependencies live in a named volume so the container never sees the host's platform-specific
+  # rollup/esbuild binaries.
+  frontend:
+    image: node:22-alpine
+    restart: unless-stopped
+    init: true
+    working_dir: /app
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      gateway:
+        condition: service_started
+    environment:
+      # Resolved by the browser, so this is the host address of the Gateway, not the compose alias.
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
+      VITE_USE_POLLING: ${VITE_USE_POLLING:-true}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -d node_modules/vite ]; then npm ci; fi
+        exec npm run dev -- --host 0.0.0.0 --port 5173
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
 
   key-init:
     image: alpine:3.21
@@ -336,7 +396,10 @@ services:
           running="$$(printf '%s' "$$status" | grep -o '"state":"RUNNING"' | wc -l | tr -d ' ')"
           [ "$$running" -ge 2 ] && break
           attempt=$$((attempt + 1))
-          [ "$$attempt" -lt 90 ] || {
+          # CREATE_REPLICATION_SLOT blocks until every in-flight transaction drains, and the
+          # connector retries that for up to six 90s attempts. The backend reports healthy on its
+          # liveness probe well before demo seeding commits, so the ceiling has to outlast both.
+          [ "$$attempt" -lt 330 ] || {
             printf '%s\n' "Connector or task did not reach RUNNING: $$status" >&2
             exit 1
           }
@@ -405,3 +468,4 @@ volumes:
   kafka_data:
   jwt_keys:
   jwt_public_key:
+  frontend_node_modules:
