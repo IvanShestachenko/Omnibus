@@ -77,6 +77,11 @@ app:
       entry-ttl: ${REVOCATION_CACHE_ENTRY_TTL:48h}
       reconcile-interval: ${REVOCATION_RECONCILE_INTERVAL:12h}
       cdc-freshness: ${REVOCATION_CDC_FRESHNESS:45s}
+  cors:
+    # Comma-separated origin patterns accepted by the CORS filters. Spring rejects any request
+    # carrying an unlisted Origin with 403 — including same-origin POSTs, which browsers always
+    # tag with Origin — so a deployment must list the host it is served from.
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:http://localhost:*,https://*.vercel.app}
   internal-auth:
     # Empty means fail closed: internal endpoints remain unavailable until a service
     # credential is explicitly provisioned for both Core and Payment Service.

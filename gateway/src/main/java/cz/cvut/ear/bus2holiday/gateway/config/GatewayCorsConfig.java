@@ -2,6 +2,7 @@ package cz.cvut.ear.bus2holiday.gateway.config;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -16,13 +17,21 @@ import reactor.core.publisher.Mono;
 @Configuration(proxyBeanMethods = false)
 public class GatewayCorsConfig {
 
+    // Browsers send an Origin header on every non-GET request, same-origin ones included, and this
+    // filter answers an unlisted Origin with 403. A host serving the client from its own address
+    // still has to appear in this list.
+    private final List<String> allowedOriginPatterns;
+
+    GatewayCorsConfig(
+            @Value("${gateway.cors.allowed-origin-patterns}") List<String> allowedOriginPatterns) {
+        this.allowedOriginPatterns = allowedOriginPatterns;
+    }
+
     @Bean
     WebFilter gatewayCorsWebFilter() {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowCredentials(true);
-        configuration.setAllowedOriginPatterns(List.of(
-                "http://localhost:*",
-                "https://*.vercel.app"));
+        configuration.setAllowedOriginPatterns(allowedOriginPatterns);
         configuration.setAllowedMethods(
                 List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
         configuration.setAllowedHeaders(List.of("*"));
