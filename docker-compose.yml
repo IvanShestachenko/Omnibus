@@ -35,6 +35,7 @@ services:
       RESERVATION_TIMEOUT_ENABLED: "true"
       RESERVATION_TIMEOUT_REDIS_ADDRESS: redis://redis:6379
       TRIP_SEARCH_CACHE_ENABLED: "true"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
       CONSOLE_LOG_STRUCTURED_FORMAT: ecs
     volumes:
       - jwt_keys:/run/secrets/jwt:ro
@@ -109,6 +110,10 @@ services:
       GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
       GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:-5000}
       GATEWAY_RATE_LIMIT_WINDOW: ${GATEWAY_RATE_LIMIT_WINDOW:-5m}
+      # Behind the `web` reverse proxy this must be 1, otherwise every request is attributed to
+      # Caddy's container IP and all clients share a single rate-limit bucket. 0 for direct access.
+      GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS: ${GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS:-0}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
       CONSOLE_LOG_STRUCTURED_FORMAT: ecs
     volumes:
       - jwt_public_key:/run/secrets/jwt:ro
@@ -124,6 +129,7 @@ services:
   # rollup/esbuild binaries.
   frontend:
     image: node:22-alpine
+    profiles: ["dev"]
     restart: unless-stopped
     init: true
     working_dir: /app
@@ -148,6 +154,30 @@ services:
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 10s
+
+  # Production surface: the only container published to a non-loopback address. Serves the built
+  # client and proxies /api to the Gateway, so client and API share one origin.
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    profiles: ["prod"]
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-80}:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /config:size=8m
+      - /data:size=8m
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
 
   key-init:
     image: alpine:3.21
