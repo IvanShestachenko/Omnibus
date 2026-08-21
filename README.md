@@ -348,7 +348,6 @@ rollout procedure, backup, rollback, and key rotation.
 | `GET` | `/api/reservations` | My reservations |
 | `POST` | `/api/reservations` | Create a reservation |
 | `DELETE` | `/api/reservations/{id}` | Cancel a reservation |
-| `POST` | `/api/reservations/{id}/pay` | Deprecated deployment-compatibility endpoint |
 | `GET` | `/api/drivers/me/trips` | My trips (driver only) |
 
 ### Passenger payment flow
@@ -485,10 +484,9 @@ Already implemented:
   confirmed Payment Service receipt writes the same durable command before the cancellation can
   commit. Debezium routes the outbox row to a compacted Kafka topic, and one Payment Service replica
   executes the provider refund with payment-ID idempotency. Late completion after cancellation,
-  expiration, or account revocation follows the same path. New clients no longer use the legacy
-  synchronous Core payment endpoint; it remains temporarily available only so an older frontend
-  can survive the staged cutover. Bulk trip-cancellation serialization and poison-command operator
-  tooling remain explicit teaching-project limitations.
+  expiration, or account revocation follows the same path. The legacy synchronous Core payment
+  endpoint has been removed after the staged client cutover. Bulk trip-cancellation serialization
+  and poison-command operator tooling remain explicit teaching-project limitations.
 - **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
   from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
   enough to trigger scaling, then verifies that the single Gateway rejects requests above its

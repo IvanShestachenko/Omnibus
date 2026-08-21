@@ -330,9 +330,9 @@ Business outcome logs are written only after the Core transaction commits.
 The refund warning is not the only durable evidence. Every new `REFUND_REQUIRED` receipt and its
 refund command are written in the same Core transaction. Replaying an older `REFUND_REQUIRED`
 receipt repairs a missing command. User cancellation also writes a command when the reservation has
-a confirmed Payment Service receipt. New browser builds use the Payment Service exclusively. The
-legacy Core endpoint remains enabled only as a short-lived compatibility surface for older browser
-assets and must be removed after the Gateway/frontend cutover is verified.
+a confirmed Payment Service receipt. New browser builds use the Payment Service exclusively, and
+the legacy Core endpoint is disabled. Deploy this removal only after the Gateway route and frontend
+cutover are verified; cached older browser assets receive `404` from the removed path.
 
 This educational deployment intentionally accepts two operational gaps. Bulk trip cancellation is
 not yet serialized with payment settlement, and a poison refund command drains readiness but still
