@@ -103,9 +103,14 @@ services:
         condition: service_completed_successfully
       app:
         condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      debezium-init:
+        condition: service_completed_successfully
     environment:
       PORT: "8080"
       BACKEND_URI: http://app:8080
+      PAYMENT_SERVICE_URI: http://payment-service:8080
       JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
       GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
       GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:-5000}

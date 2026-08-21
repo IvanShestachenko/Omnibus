@@ -59,10 +59,6 @@ export const reservationsApi = {
   cancel: async (id: number): Promise<void> => {
     await api.delete(`/reservations/${id}`);
   },
-
-  pay: async (id: number): Promise<void> => {
-    await api.post(`/reservations/${id}/pay`);
-  },
 };
 
 export default reservationsApi;

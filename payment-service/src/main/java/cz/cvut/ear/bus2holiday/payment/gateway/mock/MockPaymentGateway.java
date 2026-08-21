@@ -26,10 +26,13 @@ public class MockPaymentGateway implements PaymentGateway {
 
     public static final String SUCCESS_METHOD = "pm_mock_success";
     public static final String DECLINE_METHOD = "pm_mock_decline";
+    public static final String TIMEOUT_METHOD = "pm_mock_timeout";
 
     private static final String SUCCESS_PREFIX = "mock_pi_success_";
     private static final String DECLINE_PREFIX = "mock_pi_decline_";
+    private static final String TIMEOUT_PREFIX = "mock_pi_timeout_";
     private static final String REFUND_PREFIX = "mock_re_";
+    private static final long TIMEOUT_DELAY_MILLIS = 1_500L;
 
     @Override
     public GatewayPaymentSession openSession(
@@ -41,6 +44,10 @@ public class MockPaymentGateway implements PaymentGateway {
                 switch (paymentMethodReference) {
                     case SUCCESS_METHOD -> SUCCESS_PREFIX;
                     case DECLINE_METHOD -> DECLINE_PREFIX;
+                    case TIMEOUT_METHOD -> {
+                        simulateSlowProvider();
+                        yield TIMEOUT_PREFIX;
+                    }
                     default ->
                             throw new PaymentGatewayException(
                                     PaymentGatewayException.Reason.INVALID_PAYMENT_METHOD);
@@ -52,7 +59,7 @@ public class MockPaymentGateway implements PaymentGateway {
 
     @Override
     public GatewayPaymentResult retrieve(String externalTransactionId) {
-        if (externalTransactionId != null && externalTransactionId.startsWith(SUCCESS_PREFIX)) {
+        if (isSuccessfulSession(externalTransactionId)) {
             return new GatewayPaymentResult(GatewayPaymentState.SUCCEEDED);
         }
         if (externalTransactionId != null && externalTransactionId.startsWith(DECLINE_PREFIX)) {
@@ -78,12 +85,27 @@ public class MockPaymentGateway implements PaymentGateway {
             String currency) {
         if (idempotencyKey == null
                 || externalTransactionId == null
-                || !externalTransactionId.startsWith(SUCCESS_PREFIX)
+                || !isSuccessfulSession(externalTransactionId)
                 || amount == null
                 || amount.signum() <= 0
                 || !"EUR".equals(currency)) {
             throw new PaymentGatewayException(PaymentGatewayException.Reason.INVALID_SESSION);
         }
         return new GatewayRefundResult(REFUND_PREFIX + idempotencyKey);
+    }
+
+    private boolean isSuccessfulSession(String externalTransactionId) {
+        return externalTransactionId != null
+                && (externalTransactionId.startsWith(SUCCESS_PREFIX)
+                        || externalTransactionId.startsWith(TIMEOUT_PREFIX));
+    }
+
+    private void simulateSlowProvider() {
+        try {
+            Thread.sleep(TIMEOUT_DELAY_MILLIS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new PaymentGatewayException(PaymentGatewayException.Reason.UNAVAILABLE);
+        }
     }
 }

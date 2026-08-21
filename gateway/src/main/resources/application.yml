@@ -11,8 +11,16 @@ spring:
       server:
         webflux:
           routes:
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URI:http://localhost:8082}
+              order: -1
+              predicates:
+                - Path=/api/payments,/api/payments/**
+              filters:
+                - "DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin, RETAIN_FIRST"
             - id: core-backend
               uri: ${BACKEND_URI:http://localhost:8081}
+              order: 0
               predicates:
                 - Path=/api/**
               filters:

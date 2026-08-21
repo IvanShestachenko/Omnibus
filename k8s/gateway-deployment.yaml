@@ -44,6 +44,8 @@ spec:
               value: "8080"
             - name: BACKEND_URI
               value: http://backend:8080
+            - name: PAYMENT_SERVICE_URI
+              value: http://payment-service:8080
             - name: JWT_PUBLIC_KEY
               value: file:/etc/omnibus/jwt/public.pem
             - name: GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS
