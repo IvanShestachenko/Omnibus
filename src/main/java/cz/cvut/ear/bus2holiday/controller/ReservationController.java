@@ -6,7 +6,6 @@ import cz.cvut.ear.bus2holiday.dto.response.ReservationResponse;
 import cz.cvut.ear.bus2holiday.exception.ForbiddenException;
 import cz.cvut.ear.bus2holiday.model.Reservation;
 import cz.cvut.ear.bus2holiday.security.SecurityUtils;
-import cz.cvut.ear.bus2holiday.service.PaymentService;
 import cz.cvut.ear.bus2holiday.service.ReservationService;
 
 import jakarta.validation.Valid;
@@ -22,17 +21,14 @@ import java.util.List;
 @RequestMapping("/api/reservations")
 public class ReservationController {
     private final ReservationService reservationService;
-    private final PaymentService paymentService;
     private final SecurityUtils securityUtils;
     private final ReservationMapper reservationMapper;
 
     public ReservationController(
             ReservationService reservationService,
-            PaymentService paymentService,
             SecurityUtils securityUtils,
             ReservationMapper reservationMapper) {
         this.reservationService = reservationService;
-        this.paymentService = paymentService;
         this.securityUtils = securityUtils;
         this.reservationMapper = reservationMapper;
     }
@@ -87,11 +83,4 @@ public class ReservationController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{id}/pay")
-    @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<Void> payReservation(@PathVariable Long id) {
-        Long currentUserId = securityUtils.getCurrentUserId();
-        paymentService.payReservation(id, currentUserId);
-        return ResponseEntity.ok().build();
-    }
 }
