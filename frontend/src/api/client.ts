@@ -2,7 +2,7 @@ import axios from 'axios';
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const API_BASE_URL =
-  configuredApiBaseUrl || (import.meta.env.DEV ? 'http://localhost:8081/api' : '');
+  configuredApiBaseUrl || (import.meta.env.DEV ? 'http://localhost:8080/api' : '');
 
 if (!API_BASE_URL) {
   throw new Error('VITE_API_BASE_URL is required for production builds');
