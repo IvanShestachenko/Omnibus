@@ -105,6 +105,8 @@ services:
         condition: service_healthy
       payment-service:
         condition: service_healthy
+      debezium-init:
+        condition: service_completed_successfully
     environment:
       PORT: "8080"
       BACKEND_URI: http://app:8080
