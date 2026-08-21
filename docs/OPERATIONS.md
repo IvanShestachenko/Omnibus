@@ -32,6 +32,8 @@ The backend has no packaged database password or JWT signing key. Set:
 - Payment Service uses `PAYMENT_RESERVATIONS_ENABLED`, `PAYMENT_RESERVATIONS_TOPIC`,
   `PAYMENT_RESERVATIONS_RETRY_TOPIC`, and one stable `PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID`
   shared by all replicas when reservation-closure reconciliation is enabled;
+- API Gateway uses `BACKEND_URI` for the broad `/api/**` route and `PAYMENT_SERVICE_URI` for the
+  higher-priority `/api/payments/**` route;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
 
 Never use the test fixture keypair from `src/test/resources` outside automated tests. It is
@@ -75,9 +77,11 @@ docker compose config
 docker compose up --build
 ```
 
-The backend is available at `http://localhost:8080`; the dark Payment Service is available only
-through the local loopback binding at `http://localhost:8082`. PostgreSQL and the Kafka Connect REST API
-bind only to loopback (`5432` and `8083`). Redis and Kafka are internal to the Compose network.
+The API Gateway is available at `http://localhost:8080`, Core is bound to loopback on `8081`, and
+the Payment Service has a loopback-only diagnostic binding on `8082`. Browser calls to
+`/api/payments/**` go through the Gateway; the remaining `/api/**` calls go to Core. PostgreSQL and
+the Kafka Connect REST API bind only to loopback (`5432` and `8083`). Redis and Kafka are internal
+to the Compose network.
 Redis uses append-only persistence with `appendfsync everysec` and refuses writes instead of
 evicting deadline entries. Compose creates the Kafka topics, starts Core and Payment Service so
 both Flyway schemas exist, and then idempotently registers the Debezium connector. A one-shot
@@ -282,7 +286,7 @@ persisted as `FAILED`. Only a non-terminal `REQUIRES_ACTION` result performs ano
 check. A Core rejection or outage leaves that payment `PENDING`: local `CANCELLED` would be unsafe
 until a provider adapter can prove that the remote session was cancelled and can no longer succeed.
 The current mock returns a terminal result from retrieval, so remote cancellation remains a blocker
-for a real provider rather than for the dark teaching flow.
+for a real provider rather than for this teaching flow.
 
 All backend replicas share the stable `omnibus-booking-payment-confirmation-v1` group. With the
 teaching topic's single partition, one pod processes a record and the others are failover consumers.
@@ -291,9 +295,11 @@ where every replica must clear its own Caffeine state. `omnibus.payments` retain
 days or 256 MiB. An outage or rollback that exceeds either bound requires a payment backfill before
 traffic resumes.
 
-For a completed payment, Core locks the reservation row and validates owner, amount, and currency.
-A `PENDING` reservation is changed to `CONFIRMED` only while its trip is `SCHEDULED` or
-`IN_PROGRESS`. In the same Core database transaction, the consumer inserts an immutable
+For a completed payment, Core locks the reservation row and validates owner, amount, currency, and
+the current account state. A banned owner is never confirmed; the financial fact is retained as a
+`REFUND_REQUIRED` receipt and enters the refund lane. A `PENDING` reservation is changed to
+`CONFIRMED` only while its trip is `SCHEDULED` or `IN_PROGRESS`. In the same Core database
+transaction, the consumer inserts an immutable
 `payment_completion_receipt` keyed by the Payment Service `payment_id`. It stores the safe payment
 facts and the terminal `CONFIRMED` or `REFUND_REQUIRED` outcome. There is deliberately no foreign
 key to a reservation or user: a completed payment for a missing or deleted reservation must still
@@ -324,28 +330,34 @@ Business outcome logs are written only after the Core transaction commits.
 The refund warning is not the only durable evidence. Every new `REFUND_REQUIRED` receipt and its
 refund command are written in the same Core transaction. Replaying an older `REFUND_REQUIRED`
 receipt repairs a missing command. User cancellation also writes a command when the reservation has
-a confirmed Payment Service receipt. Before Payment Service can be routed publicly, bulk trip
-cancellation must
-be serialized with settlement, the legacy Core payment endpoint must be disabled, and an operator
-workflow for poison refund commands must be added.
+a confirmed Payment Service receipt. New browser builds use the Payment Service exclusively. The
+legacy Core endpoint remains enabled only as a short-lived compatibility surface for older browser
+assets and must be removed after the Gateway/frontend cutover is verified.
 
-The connector keeps `snapshot.mode=no_data`. This rollout is safe because Payment Service is still
-dark and the connector is enabled before the future Gateway route. If a database already contains
-legitimate `COMPLETED` rows from manual dark-service calls, do not expose the route; reconcile or
-backfill them first. Rows already consumed by the pre-receipt consumer have advanced the shared
+This educational deployment intentionally accepts two operational gaps. Bulk trip cancellation is
+not yet serialized with payment settlement, and a poison refund command drains readiness but still
+requires manual database/Kafka inspection because no quarantine or replay UI exists. These do not
+change the success, decline, timeout/retry, individual cancellation, or late-payment demonstrations;
+they must be closed before treating the system as a real payment platform.
+
+The connector keeps `snapshot.mode=no_data`. On the first public cutover, deploy the receipt-aware
+Core consumer and connector configuration before deploying the Gateway route. The repository's k3s
+job follows that order. If a database already contains legitimate `COMPLETED` rows from earlier
+direct Payment Service calls, reconcile or backfill them before enabling the route. Rows already
+consumed by the pre-receipt consumer have advanced the shared
 group offset and may have confirmed reservations without receipts. Replaying such a payment through
 the new consumer intentionally records `reservation_already_settled_without_receipt`; an operator
 must verify the original charge before deciding whether to adopt it or refund it.
 
-Do not roll Core back to a version that predates settlement receipts while Payment Service can
-complete payments. That consumer can confirm a reservation without recording its payment ID. If
-such a rollback happens during dark-service testing, stop payment traffic and audit or backfill the
-completed Payment Service rows before restoring the route.
+Do not roll Core back to a version that predates settlement receipts while the payment route is
+enabled. That consumer can confirm a reservation without recording its payment ID. Disable new
+payment traffic first, then audit or backfill completed Payment Service rows before restoring the
+route.
 
-The same restriction applies to this migration's rolling-deployment window: old and new backend
-pods briefly share the payment consumer group. Keep Payment Service dark with no completed-payment
-backlog until every backend pod runs the receipt-aware consumer. Before a future public deployment,
-use a two-step rollout that finishes the backend update before enabling payment completion traffic.
+The same restriction applies to an incompatible future change to the receipt contract: old and new
+backend pods briefly share the payment consumer group. Such a change requires a backward-compatible
+consumer or a staged maintenance rollout that temporarily disables payment initiation. Ordinary
+compatible releases can keep the Gateway route enabled.
 
 ## Refund command CDC flow
 
@@ -400,10 +412,10 @@ the first reason remains audit context.
 On an upgrade, migration-backfilled rows can also be replayed and handled. Rolling Payment Service
 back to a version without the consumer leaves the compacted commands in Kafka; restoring the new
 version with the same group resumes from its committed offset. Rolling the connector back stops
-publication but does not remove Core rows; after restoring the route, rerun the update above.
-Payment Service must remain dark during mixed-version Core rollout, and public payment traffic stays
-disabled until the legacy payment path, bulk trip cancellation, and poison-command workflow are
-cut over.
+publication but does not remove Core rows; after restoring the connector, rerun the update above.
+The first Gateway cutover must happen only after the receipt-aware Core and refund consumer are
+healthy. Bulk trip cancellation and poison-command tooling remain documented teaching limitations,
+not alternate payment paths.
 
 Useful refund diagnostics:
 
@@ -669,7 +681,7 @@ newer deployment follows it.
 
 The deploy job stores the internal token in a Kubernetes Secret and puts only its SHA-256
 fingerprint in the Core and Payment Service pod templates. Rotating the credential therefore
-triggers both rollouts even when the same application commit is redeployed; the dark-deployment
+triggers both rollouts even when the same application commit is redeployed; the service-credential
 smoke check then expects an authenticated Core lookup to return `404` for a reserved nonexistent ID.
 
 Encode files without embedded newlines:
@@ -693,8 +705,8 @@ and both the Gateway and Payment Service receive only `public.pem`, never the JW
   CDC processing, and the Redis-backed reservation-timeout worker.
 - Payment Service readiness: `/actuator/health/readiness`; this includes its isolated schema's
   PostgreSQL connectivity plus the latest `paymentRefundCommands` and `reservationClosures`
-  processing results. It is intentionally not an Ingress target yet. Consumer failures do not
-  enter liveness.
+  processing results. It is not a direct Ingress target: clients reach it only through the
+  Gateway's `/api/payments/**` route. Consumer failures do not enter liveness.
 - Revocation projection: the `revocationProjection` component on `/actuator/health` reports
   `LOCAL_PROJECTION` or `POSTGRESQL_FALLBACK`; it is diagnostic and is not part of liveness.
 - Gateway readiness: `/actuator/health/readiness`; this checks the Gateway process. The deployment
@@ -734,9 +746,10 @@ kubectl rollout status deployment/payment-service -n omnibus
 kubectl rollout status deployment/api-gateway -n omnibus
 ```
 
-Rolling back or deleting the dark Payment Service leaves its additive `payment_service` schema in
-PostgreSQL. That dormant schema does not affect Core and should be retained for a later rollout;
-schema removal is a separate destructive operation and is not part of application rollback.
+Rolling back or disabling the Payment Service leaves its additive `payment_service` schema in
+PostgreSQL. Retain that schema so completed payments and refund idempotency records remain
+auditable; schema removal is a separate destructive operation and is not part of application
+rollback.
 
 The Redis StatefulSet and PVC are also additive and can remain during an application rollback.
 However, this release changes Debezium routing for `public.reservation`: those records move from

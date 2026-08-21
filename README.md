@@ -135,7 +135,7 @@ nss/
 ### Option A — Docker Compose (Recommended)
 
 Brings up the whole stack in one command: PostgreSQL, Redis, single-node Kafka, Debezium
-Connect, the Core Backend, the dark Payment Service, the API Gateway, and the Vite frontend.
+Connect, the Core Backend, the Payment Service, the API Gateway, and the Vite frontend.
 
 **1. Generate a local JWT keypair:**
 ```bash
@@ -164,14 +164,13 @@ docker compose up --build
 | Frontend | http://localhost:5173 | Vite dev server, hot reload from your working tree |
 | API Gateway | http://localhost:8080 | The only entry point the frontend uses |
 | Core Backend | http://localhost:8081 | Loopback-only, for probing during testing |
-| Payment Service | http://localhost:8082 | Dark service — not routed through the Gateway |
+| Payment Service | http://localhost:8082 | Loopback-only direct probe; browser traffic uses the Gateway |
 | Debezium Connect | http://localhost:8083 | Connector status and CDC troubleshooting |
 
-The Gateway routes `/api/**` to the Core Backend and validates RS256 access tokens; the
-Payment Service is deliberately unreachable through it. The frontend therefore pays via the
-Core Backend (`POST /api/reservations/{id}/pay`), which calls the Payment Service internally
-using `INTERNAL_SYSTEM_TOKEN`. To exercise the Payment API directly, call
-`http://localhost:8082/api/payments`.
+The Gateway gives `/api/payments` and `/api/payments/**` a higher-priority route to the Payment
+Service, then sends the remaining `/api/**` traffic to Core. The browser uses the same Gateway
+origin for both services. Payment endpoints require a passenger JWT and the Payment Service
+validates its signature again; direct port `8082` is kept only for local diagnostics.
 
 `.env`, `.env.*`, and `.local/` are ignored by Git. Compose mounts the PEM files as
 read-only secrets; no signing key is included in the image or application JAR.
@@ -349,8 +348,31 @@ rollout procedure, backup, rollback, and key rotation.
 | `GET` | `/api/reservations` | My reservations |
 | `POST` | `/api/reservations` | Create a reservation |
 | `DELETE` | `/api/reservations/{id}` | Cancel a reservation |
-| `POST` | `/api/reservations/{id}/pay` | Pay for a reservation |
+| `POST` | `/api/reservations/{id}/pay` | Deprecated deployment-compatibility endpoint |
 | `GET` | `/api/drivers/me/trips` | My trips (driver only) |
+
+### Passenger payment flow
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/payments` | Create or idempotently reuse a provider session |
+| `POST` | `/api/payments/confirm` | Read and persist the terminal provider result |
+
+The bundled provider is a deterministic mock. Use `pm_mock_success`, `pm_mock_decline`, or
+`pm_mock_timeout` as `paymentMethodId`; no card data or real money is involved. The timeout method
+delays the first response so the UI can lose the response and retry the same initiation safely.
+
+```bash
+curl -X POST http://localhost:8080/api/payments \
+  -H 'Authorization: Bearer <passenger-jwt>' \
+  -H 'Content-Type: application/json' \
+  -d '{"reservationId": 42, "paymentMethodId": "pm_mock_success"}'
+
+curl -X POST http://localhost:8080/api/payments/confirm \
+  -H 'Authorization: Bearer <passenger-jwt>' \
+  -H 'Content-Type: application/json' \
+  -d '{"paymentToken": "<token-from-initiation>"}'
+```
 
 ### Admin only
 | Method | Endpoint | Description |
@@ -415,12 +437,12 @@ rollout procedure, backup, rollback, and key rotation.
 
 ![Component Diagram - microservices, Caffeine in-memory cache](Component%20Diagram%20-%20microservices,%20Caffeine%20in-memory%20cache.jpg)
 
-The current deployable system is a Spring Boot modular Core behind a Spring Cloud API Gateway plus
-an internal-only Payment Service, with a React SPA, PostgreSQL, Redis, RS256 authentication,
+The current deployable system is a Spring Boot modular Core and a separate Payment Service behind a
+Spring Cloud API Gateway, with a React SPA, PostgreSQL, Redis, RS256 authentication,
 bounded in-memory Gateway rate-limit state, and manifests for a single-node k3s deployment. The
 diagram is the target architecture; the Trip Search → Caffeine → Debezium/Kafka and distributed
-reservation-timeout vertical slices are executable in Compose and k3s, while Payment traffic is
-not routed publicly yet.
+reservation-timeout vertical slices are executable in Compose and k3s. The Payment vertical slice
+is also connected end to end through the Gateway, mock provider, CDC settlement, and refund outbox.
 
 Already implemented:
 
@@ -448,11 +470,11 @@ Already implemented:
   not introduce a second refund owner.
 - **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
-- **Dark Payment Service deployment:** The isolated Payment Service runs behind an internal-only
-  ClusterIP, uses its own Flyway-managed schema and a mock provider, and can call Core with a
-  dedicated service credential. Confirmation records a terminal result from an existing provider
-  session before consulting the current reservation state, so a late successful charge still enters
-  the CDC compensation flow. No Gateway or Ingress route exposes the service yet.
+- **Routed two-phase Payment Service:** The isolated Payment Service remains an internal ClusterIP,
+  but the Gateway routes authenticated `/api/payments/**` requests to it before the broad Core
+  route. It uses its own Flyway-managed schema and a deterministic mock provider. Confirmation
+  records a terminal result from an existing provider session before consulting the current
+  reservation state, so a late successful charge still enters the CDC compensation flow.
 - **Asynchronous payment completion:** Debezium routes completed Payment Service rows to a
   dedicated Kafka topic. One shared backend consumer group validates the fat event under a
   reservation row lock and atomically persists an immutable receipt keyed by the Payment Service
@@ -462,9 +484,11 @@ Already implemented:
   immutable receipt and refund command in one Core transaction. Cancelling a reservation with a
   confirmed Payment Service receipt writes the same durable command before the cancellation can
   commit. Debezium routes the outbox row to a compacted Kafka topic, and one Payment Service replica
-  executes the provider refund with payment-ID idempotency. Late completion after cancellation or
-  expiration follows the same path. Payment Service remains internal-only while legacy payment and
-  bulk trip-cancellation cutovers are still pending.
+  executes the provider refund with payment-ID idempotency. Late completion after cancellation,
+  expiration, or account revocation follows the same path. New clients no longer use the legacy
+  synchronous Core payment endpoint; it remains temporarily available only so an older frontend
+  can survive the staged cutover. Bulk trip-cancellation serialization and poison-command operator
+  tooling remain explicit teaching-project limitations.
 - **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
   from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
   enough to trigger scaling, then verifies that the single Gateway rejects requests above its
@@ -483,7 +507,10 @@ Roadmap:
 - **Indirect connections:** Multi-trip bookings with transfers in a single ticket, utilizing a graph algorithm for optimal path selection.
 - **Driver interface and state machine:** A dedicated driver interface backed by a finite state machine (FSM) to manage the trip execution flow.
 - **Admin interface:** An administrative dashboard with sophisticated business logic for managing routes, schedules, buses, and driver allocations.
-- **Microservice decomposition:** Extracting payment and notification features into separate microservices to isolate external dependencies (such as payment gateway and SMTP server). The payment service will feature a dedicated database schema. Inter-service communication will be handled asynchronously using assigned Kafka topics to implement an event-driven design.
+- **Microservice decomposition:** Complete the notification-service extraction and replace the
+  deterministic Payment Service provider adapter with a real sandbox integration. The existing
+  payment boundary, isolated schema, Kafka CDC settlement, and refund outbox remain the reference
+  pattern.
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
 - **Authorization hardening:** Move the teaching blacklist projection to a durable compacted state model if account identifiers ever become reusable or JWT lifetime exceeds CDC retention.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
