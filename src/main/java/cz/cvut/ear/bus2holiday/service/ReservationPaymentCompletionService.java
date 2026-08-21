@@ -68,6 +68,16 @@ public class ReservationPaymentCompletionService {
         }
 
         ReservationStatus reservationStatus = reservation.getStatus();
+        TripStatus tripStatus = reservation.getTrip().getStatus();
+        if (reservation.getUser().isBanned()) {
+            return record(
+                    payment,
+                    Result.refundRequired(
+                            "reservation_owner_inactive",
+                            reservationStatus,
+                            tripStatus));
+        }
+
         if (reservationStatus == ReservationStatus.CONFIRMED
                 || reservationStatus == ReservationStatus.COMPLETED) {
             String reason =
@@ -80,7 +90,7 @@ public class ReservationPaymentCompletionService {
                     Result.refundRequired(
                             reason,
                             reservationStatus,
-                            reservation.getTrip().getStatus()));
+                            tripStatus));
         }
 
         if (reservationStatus != ReservationStatus.PENDING) {
@@ -89,10 +99,9 @@ public class ReservationPaymentCompletionService {
                     Result.refundRequired(
                             "reservation_not_payable",
                             reservationStatus,
-                            reservation.getTrip().getStatus()));
+                            tripStatus));
         }
 
-        TripStatus tripStatus = reservation.getTrip().getStatus();
         if (reservation.getCreatedAt() == null
                 || !payment.paidAt()
                         .isBefore(
