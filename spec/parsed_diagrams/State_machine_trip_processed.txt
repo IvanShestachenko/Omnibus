@@ -1,0 +1,18 @@
+=== DIAGRAM NAME: Trip state machine ===
+
+=== ELEMENTS (STATES & PSEUDO-STATES) ===
+- Type: [State] | Name: "Scheduled" | Position: [Left=482;Top=176;Right=602;Bottom=236;]
+- Type: [State] | Name: "In_progress" | Position: [Left=362;Top=323;Right=482;Bottom=383;]
+- Type: [State] | Name: "Completed" | Position: [Left=362;Top=502;Right=482;Bottom=562;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=653;Top=466;Right=673;Bottom=486;]
+- Type: [State] | Name: "Cancelled" | Position: [Left=602;Top=323;Right=722;Bottom=383;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=412;Top=647;Right=432;Bottom=667;]
+- Type: [PseudoState (initial)] | Name: "Initial" | Position: [Left=532;Top=47;Right=552;Bottom=67;]
+
+=== TRANSITIONS (STATE FLOWS) ===
+- Event: "finishTrip" | Source: "In_progress" -> Target: "Completed" | Guard: [hasRole('ROLE_DRIVER') && current time is within allowed trip completion time window] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Completed" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Cancelled" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "cancelTrip" | Source: "Scheduled" -> Target: "Cancelled" | Guard: [hasRole('ROLE_ADMIN')] | Effect: [None]
+- Event: "scheduleTrip" | Source: "Initial" -> Target: "Scheduled" | Guard: [sophisticated Admin business logic checks in TripExecution module, won't be implmented in this version] | Effect: [None]
+- Event: "startTrip" | Source: "Scheduled" -> Target: "In_progress" | Guard: [hasRole('ROLE_DRIVER') && trip.driver_id == securityUtils.getCurrentUserId && current time is within allowed start window && driver has no other trip IN_PROGRESS] | Effect: [None]

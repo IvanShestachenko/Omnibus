@@ -1,0 +1,38 @@
+=== DIAGRAM NAME: Reservation.CONFIRMED event --> Notifications ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- PostgreSQL DB: core backend schema (Type: Sequence) | Position: [Left=887;Top=50;Right=976;Bottom=1779;]
+- Kafka reservations DLT topic (Type: Sequence) | Position: [Left=89;Top=50;Right=179;Bottom=1779;]
+- Brevo SMTP Server (Type: Sequence) | Position: [Left=1084;Top=50;Right=1173;Bottom=1779;]
+- User (Email box) (Type: Actor) | Position: [Left=1290;Top=50;Right=1381;Bottom=1779;]
+- Notifications service (Type: Sequence) | Position: [Left=476;Top=50;Right=569;Bottom=1779;]
+- Kafka reservations topic (Type: Sequence) | Position: [Left=283;Top=50;Right=371;Bottom=1779;]
+- Core Booking module (Type: Sequence) | Position: [Left=676;Top=50;Right=794;Bottom=1779;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: Unnamed/Generic Fragment) | Position: [Left=431;Top=737;Right=1391;Bottom=1546;]
+- Frame (Conditions: SMTP processing success OR SMTP-side error occurs) | Position: [Left=483;Top=1161;Right=1365;Bottom=1526;]
+
+=== NOTES ===
+- Content: "The polled batch from reservations topic may contain a mix of different event statuses (CONFIRMED, CANCELLED) processed in the same loop. This diagram displays only the CONFIRMED execution path (sending ticket/booking confirmation)." | Attached To: [Message (poll next batch of events), Message (Consume BATCH of ReservationUpdated events (status: CONFIRMED))]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Notifications service -> Kafka reservations topic : poll next batch of events | Coords: [PtStartX=517;PtStartY=-163;PtEndX=332;PtEndY=-163;]
+2. [Synchronous, Call] Kafka reservations topic -> Notifications service : Consume BATCH of ReservationUpdated events (status: CONFIRMED) | Coords: [PtStartX=332;PtStartY=-236;PtEndX=517;PtEndY=-236;]
+3. [Synchronous, Call] Notifications service -> Core Booking module : GET /api/booking/internal/reservations/bulk?ids={reservationIds} Headers: {Authorization: Bearer <system_jwt_token>} | Coords: [PtStartX=527;PtStartY=-329;PtEndX=730;PtEndY=-329;]
+4. [Synchronous, Call] Core Booking module -> Core Booking module : Spring Security Filter Chain validates system token locally via public RSA key | Coords: [PtStartX=740;PtStartY=-385;PtEndX=745;PtEndY=-400;]
+5. [Synchronous, Call] Core Booking module -> Core Booking module : Authorize the request (role: SYSTEM) | Coords: [PtStartX=745;PtStartY=-443;PtEndX=740;PtEndY=-458;]
+6. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : SQL select fields of ReservationNotificationResponse DTOs for multiple reservationIds | Coords: [PtStartX=740;PtStartY=-542;PtEndX=926;PtEndY=-542;]
+7. [Synchronous, Call] PostgreSQL DB: core backend schema -> Core Booking module : Return query results | Coords: [PtStartX=926;PtStartY=-628;PtEndX=740;PtEndY=-628;]
+8. [Synchronous, Call] Core Booking module -> Notifications service : 200 OK (Map<Long, ReservationNotificationResponse> mapped to JSON) | Coords: [PtStartX=730;PtStartY=-694;PtEndX=527;PtEndY=-694;]
+9. [Synchronous, Call] Notifications service -> Notifications service : Get next event from batch & match with DTO from bulk http response map | Coords: [PtStartX=527;PtStartY=-801;PtEndX=532;PtEndY=-816;]
+10. [Synchronous, Call] Notifications service -> Notifications service : Generate ticket PDF in-memory (using dto data) | Coords: [PtStartX=527;PtStartY=-876;PtEndX=532;PtEndY=-891;]
+11. [Synchronous, Call] Notifications service -> Notifications service : Encode generated PDF ticket to base64 string | Coords: [PtStartX=527;PtStartY=-944;PtEndX=532;PtEndY=-959;]
+12. [Synchronous, Call] Notifications service -> Brevo SMTP Server : POST /v3/smtp/email Body: (to: dto.userEmail, template: confirm_reservation,  data: {dto.bookingReference, dto.departureDatetime, dto.arrivalDatetime, dto.originTerminalName, dto.targetTerminalName}, attachment: {content: base64_pdf, name: "ticket.pdf"}) | Coords: [PtStartX=527;PtStartY=-1049;PtEndX=1123;PtEndY=-1049;]
+13. [Synchronous, Call] Brevo SMTP Server -> Brevo SMTP Server : Form email via CONFIRM_RESERVATION template and consumed data, attach base64 decoded PDF | Coords: [PtStartX=1133;PtStartY=-1106;PtEndX=1138;PtEndY=-1121;]
+14. [Synchronous, Call] Brevo SMTP Server -> Notifications service : 4xx / 5xx / timeout after 5 seconds wait | Coords: [PtStartX=1123;PtStartY=-1226;PtEndX=527;PtEndY=-1226;]
+15. [Synchronous, Call] Notifications service -> Notifications service : Add the current event to failedEvents list, end the current iteration | Coords: [PtStartX=527;PtStartY=-1278;PtEndX=532;PtEndY=-1293;]
+16. [Synchronous, Call] Brevo SMTP Server -> Notifications service : 200 OK | Coords: [PtStartX=1123;PtStartY=-1412;PtEndX=527;PtEndY=-1412;]
+17. [Asynchronous, Call] Brevo SMTP Server -> User (Email box) : Deliver email with attached PDF to userEmail | Coords: [PtStartX=1133;PtStartY=-1476;PtEndX=1330;PtEndY=-1476;]
+18. [Synchronous, Call] Notifications service -> Kafka reservations DLT topic : Publish all events from the failedEvents list to DLT topic (no automatic retries) | Coords: [PtStartX=517;PtStartY=-1632;PtEndX=139;PtEndY=-1632;]
+19. [Synchronous, Call] Notifications service -> Kafka reservations topic : Acknowledge & Commit offset (WHOLE BATCH COMMIT) | Coords: [PtStartX=517;PtStartY=-1716;PtEndX=332;PtEndY=-1716;]

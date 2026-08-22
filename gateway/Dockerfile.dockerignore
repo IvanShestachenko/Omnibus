@@ -1,0 +1,9 @@
+**
+!.mvn/
+!.mvn/**
+!mvnw
+!gateway/
+!gateway/pom.xml
+!gateway/src/
+!gateway/src/main/
+!gateway/src/main/**

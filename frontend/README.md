@@ -60,8 +60,8 @@ The homepage parallax banner consists of four custom graphic layers moving along
 ### Live Database Search and Seat Mapping
 Trip searches trigger live database calculations across routes, trips, active passenger lists, and bookings to determine available seats for the segment. The database stores 53 routes with regular schedules for six months and millions of pre-generated segment bookings (25% to 80% occupancy). Surcharges are calculated dynamically based on time of day, international borders, or premium panoramic seats. Unregistered guests must authenticate to book, returning back to active search results afterward.
 
-### Booking, Timeout, and Boarding Passes
-The booking screen loads contact details and passenger inputs matching the search count. Seats are selected on a live SVG bus layout map populated from database JSON. Checkout requires selecting all passenger seats and triggers a 15-second simulation timer that redirects to the reservations list (which can be skipped). Going back from payment releases database seat holds. Boarding passes display printable tickets containing timetables, bus/driver parameters, and scan-ready passenger QR codes.
+### Booking, Payment, Timeout, and Boarding Passes
+The booking screen loads contact details and passenger inputs matching the search count. Seats are selected on a live SVG bus layout map populated from database JSON. Checkout creates a pending reservation and opens a two-phase Payment Service flow through the API Gateway. The teaching UI can demonstrate provider success, decline, and an ambiguous client timeout followed by an idempotent retry. After provider success it waits for Debezium/Kafka settlement and reports success only when Core confirms the reservation; a concurrently closed reservation is shown as an automatic-refund case. Browser Back restores the booking form; submitting it again first cancels the previous pending reservation and releases its seat holds. Boarding passes display printable tickets containing timetables, bus/driver parameters, and scan-ready passenger QR codes.
 
 The "My Reservations" page lists active and past bookings. Active confirmed tickets can be cancelled, which instantly releases the seats back into the database. Boarding passes can be opened in a printable layout showing platforms, timetables, bus models, license plates, driver details, and unique passenger QR codes containing booking credentials.
 
@@ -95,14 +95,14 @@ Requires Node.js `^20.19.0` or `>=22.12.0`.
 npm ci
 
 # 2. Configure environment variables (.env.local)
-VITE_API_BASE_URL="http://localhost:8081/api"
+VITE_API_BASE_URL="http://localhost:8080/api"
 
 # 3. Launch development server
 npm run dev
 ```
 
-Production builds require `VITE_API_BASE_URL` to be set to the public backend URL,
-including the `/api` suffix. Configure it in every Vercel deployment environment; the
+Production builds require `VITE_API_BASE_URL` to be set to the public Gateway URL, including the
+`/api` suffix. Configure it in every Vercel deployment environment; the
 build intentionally fails when it is absent. Merge-request CI supplies a non-routable
 `.invalid` value for static build validation only.
 

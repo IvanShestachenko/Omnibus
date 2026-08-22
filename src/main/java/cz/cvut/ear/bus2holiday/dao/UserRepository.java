@@ -16,9 +16,17 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
+    boolean existsByIdAndBannedFalse(Long id);
+
     @Query("SELECT u.id FROM User u WHERE u.banned = true AND u.bannedAt >= :since")
     List<Long> findBannedUserIdsSince(@Param("since") OffsetDateTime since);
 
-    @Query("SELECT u.id FROM User u WHERE u.banned = true")
-    List<Long> findAllBannedUserIds();
+    @Query(value = "SELECT id, is_banned AS banned FROM \"user\"", nativeQuery = true)
+    List<AccountAccessSnapshot> findAllAccountAccessStates();
+
+    interface AccountAccessSnapshot {
+        Long getId();
+
+        Boolean getBanned();
+    }
 }

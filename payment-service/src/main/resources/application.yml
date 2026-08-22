@@ -1,0 +1,86 @@
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${PGHOST:${POSTGRES_HOST:${DB_HOST:localhost}}}:${PGPORT:${POSTGRES_PORT:${DB_PORT:5432}}}/${PGDATABASE:${POSTGRES_DB:${DB_NAME:bus2holiday}}}}
+    username: ${SPRING_DATASOURCE_USERNAME:${PGUSER:${POSTGRES_USER:${DB_USER}}}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${PGPASSWORD:${POSTGRES_PASSWORD:${DB_PASSWORD}}}}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    default-schema: payment_service
+    schemas: payment_service
+    create-schemas: true
+    baseline-on-migrate: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.default_schema: payment_service
+    open-in-view: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          public-key-location: ${JWT_PUBLIC_KEY}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      properties:
+        isolation.level: read_committed
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+    listener:
+      ack-mode: record
+  sql:
+    init:
+      mode: never
+
+server:
+  port: ${PORT:8082}
+  shutdown: graceful
+
+payment:
+  core:
+    base-url: ${CORE_BACKEND_URI:http://localhost:8081}
+    system-token: ${INTERNAL_SYSTEM_TOKEN:}
+    connect-timeout: ${CORE_CONNECT_TIMEOUT:1s}
+    read-timeout: ${CORE_READ_TIMEOUT:3s}
+  gateway:
+    provider: ${PAYMENT_GATEWAY_PROVIDER:mock}
+  refunds:
+    commands:
+      enabled: ${PAYMENT_REFUND_COMMANDS_ENABLED:false}
+      topic: ${PAYMENT_REFUND_COMMANDS_TOPIC:omnibus.payment-refund-commands}
+      consumer-group-id: ${PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID:omnibus-payment-refund-execution-v1}
+  reservations:
+    enabled: ${PAYMENT_RESERVATIONS_ENABLED:false}
+    topic: ${PAYMENT_RESERVATIONS_TOPIC:omnibus.reservations}
+    retry-topic: ${PAYMENT_RESERVATIONS_RETRY_TOPIC:omnibus.reservation-timeout-retry}
+    consumer-group-id: ${PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID:omnibus-payment-reservation-lifecycle-v1}
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,paymentRefundCommands,reservationClosures
+        liveness:
+          include: livenessState
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info

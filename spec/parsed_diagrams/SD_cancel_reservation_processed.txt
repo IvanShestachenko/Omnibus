@@ -1,0 +1,52 @@
+=== DIAGRAM NAME: Cancel reservation ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- PostgreSQL DB, core backend schema (Type: Sequence) | Position: [Left=986;Top=50;Right=1076;Bottom=3024;]
+- Frontend (React) (Type: Sequence) | Position: [Left=215;Top=50;Right=307;Bottom=3024;]
+- Core Booking module (Type: Sequence) | Position: [Left=606;Top=50;Right=694;Bottom=3024;]
+- Kafka reservations topic (Type: Sequence) | Position: [Left=1177;Top=50;Right=1267;Bottom=3024;]
+- Core Caffeine cache, banned users map (Type: Sequence) | Position: [Left=796;Top=50;Right=887;Bottom=3024;]
+- API Gateway (Type: Sequence) | Position: [Left=406;Top=50;Right=496;Bottom=3024;]
+- User (Passenger / Admin) (Type: Actor) | Position: [Left=52;Top=50;Right=143;Bottom=3024;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: User GrantedAuthority extracted from JWT payload to SecurityContext == 'ROLE_PASSENGER' OR User GrantedAuthority extracted from JWT payload to SecurityContext == 'ROLE_ADMIN') | Position: [Left=52;Top=1762;Right=1548;Bottom=2935;]
+
+=== NOTES ===
+- Content: "IF any passenger is_boarded == true:  THEN  1. Core Booking module throws ReservationAlreadyBoardedException.  2. DispatcherServlet maps it to 409 Conflict (body: {"error": "PASSENGER_ALREADY_BOARDED"}) via GlobalExceptionHandler and returns it to API Gateway.  3. API Gateway returns 409 Conflict http response to frontend.  4. Frontend hides loader, displays error modal dialogue "Cannot cancel a reservation where passengers have already boarded"." | Attached To: [Message (Boarded passengers validation result)]
+- Content: "IF departure_time - now &lt; 15 minutes:  THEN  1. Core Booking module throws ReservationCancellationDeadlineException.  2. DispatcherServlet maps it to 409 Conflict (body: {"error": "CANCELLATION_DEADLINE_EXCEEDED"}) via GlobalExceptionHandler and returns it to API Gateway.  3. API Gateway returns 409 Conflict http response to frontend.  4. Frontend hides loader, displays error modal dialogue "Cannot cancel less than 15 minutes before departure"." | Attached To: [Message (Departure time window validation result)]
+- Content: "IF reservation user_id != currentUserId:  THEN  1. Core Booking module throws AccessDeniedException.  2. DispatcherServlet maps it to 403 Forbidden (body: {"error": "ACCESS_DENIED"}) via GlobalExceptionHandler and returns it to API Gateway.  3. API Gateway returns 403 Forbidden http response to frontend.  4. Frontend hides loader, displays error modal dialogue "Access denied"." | Attached To: [Message (User ownership validation status)]
+- Content: "IF reservation status != CONFIRMED:  THEN  1. Core Booking module throws IllegalStateException. 2. DispatcherServlet maps it to 409 Conflict (body: {"error": "INVALID_RESERVATION_STATUS"}) via GlobalExceptionHandler and returns it to API Gateway.  3. API Gateway returns 409 Conflict http response to frontend.  4. Frontend hides loader, displays error modal dialogue "Only confirmed reservations can be cancelled"." | Attached To: [Message (Reservation status validation result)]
+- Content: "IF reservation record by requested reservation_id is not found in DB:  THEN  1. Core Booking module throws EntityNotFoundException.  2. DispatcherServlet maps it to 404 Not Found (body: {"error": "RESERVATION_NOT_FOUND"}) via GlobalExceptionHandler and returns it to API Gateway.  3. API Gateway returns 404 Not Found http response to frontend.  4. Frontend hides loader, displays error modal dialogue "Reservation not found"."" | Attached To: [Message (SQL query response)]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] User (Passenger / Admin) -> Frontend (React) : Presses "Cancel Reservation" button in my bookings page / admin panel | Coords: [PtStartX=102;PtStartY=-163;PtEndX=256;PtEndY=-163;]
+2. [Synchronous, Call] Frontend (React) -> User (Passenger / Admin) : Displays cancellation confirmation modal dialog | Coords: [PtStartX=256;PtStartY=-241;PtEndX=102;PtEndY=-241;]
+3. [Synchronous, Call] User (Passenger / Admin) -> Frontend (React) : Presses "Confirm Cancellation" | Coords: [PtStartX=102;PtStartY=-325;PtEndX=256;PtEndY=-325;]
+4. [Synchronous, Call] Frontend (React) -> API Gateway : POST /api/booking/reservations/{reservation_id}/cancel {"Authorization": "Bearer <JWT>"} | Coords: [PtStartX=266;PtStartY=-397;PtEndX=446;PtEndY=-397;]
+5. [Synchronous, Call] API Gateway -> API Gateway : Verify JWT signature via public RSA key, apply rate limiting by IP, generate & assign trace_id | Coords: [PtStartX=456;PtStartY=-456;PtEndX=461;PtEndY=-471;]
+6. [Synchronous, Call] API Gateway -> Core Booking module : POST /api/booking/reservations/{reservation_id}/cancel {"Authorization": "Bearer <JWT>", "X-Trace-Id": "<trace_id>"} | Coords: [PtStartX=456;PtStartY=-540;PtEndX=645;PtEndY=-540;]
+7. [Synchronous, Call] Core Booking module -> Core Booking module : Spring Security Filter Chain validates JWT token signature and expiry via public RSA key | Coords: [PtStartX=655;PtStartY=-580;PtEndX=660;PtEndY=-595;]
+8. [Synchronous, Call] Core Booking module -> Core Booking module : Token validation status | Coords: [PtStartX=660;PtStartY=-659;PtEndX=655;PtEndY=-674;]
+9. [Synchronous, Call] Core Booking module -> Core Caffeine cache, banned users map : Spring Security Filter Chain verifies if the user_id (Extracted from JWT payload to SecurityContext) is in BannedUsers Caffeine cache map | Coords: [PtStartX=655;PtStartY=-751;PtEndX=836;PtEndY=-751;]
+10. [Synchronous, Call] Core Caffeine cache, banned users map -> Core Booking module : User ban verification status | Coords: [PtStartX=836;PtStartY=-815;PtEndX=655;PtEndY=-815;]
+11. [Synchronous, Call] Core Booking module -> PostgreSQL DB, core backend schema : SQL select r.*, rp.* FROM reservation r JOIN reservation_passenger rp ON rp.reservation_id = r.id WHERE r.id = :id FOR UPDATE | Coords: [PtStartX=655;PtStartY=-919;PtEndX=1026;PtEndY=-919;]
+12. [Synchronous, Call] PostgreSQL DB, core backend schema -> Core Booking module : SQL query response | Coords: [PtStartX=1026;PtStartY=-982;PtEndX=655;PtEndY=-982;]
+13. [Synchronous, Call] Core Booking module -> Core Booking module : Validate reservation CONFIRMED status | Coords: [PtStartX=655;PtStartY=-1164;PtEndX=660;PtEndY=-1179;]
+14. [Synchronous, Call] Core Booking module -> Core Booking module : Reservation status validation result | Coords: [PtStartX=660;PtStartY=-1253;PtEndX=655;PtEndY=-1268;]
+15. [Synchronous, Call] Core Booking module -> Core Booking module : Validate no passengers boarded  | Coords: [PtStartX=655;PtStartY=-1460;PtEndX=660;PtEndY=-1475;]
+16. [Synchronous, Call] Core Booking module -> Core Booking module : Boarded passengers validation result | Coords: [PtStartX=660;PtStartY=-1526;PtEndX=655;PtEndY=-1541;]
+17. [Synchronous, Call] Core Booking module -> PostgreSQL DB, core backend schema : SQL update reservation status to CANCELLED, cancel_reason = 'ADMIN_MANUAL_CANCEL' | Coords: [PtStartX=655;PtStartY=-1803;PtEndX=1026;PtEndY=-1803;]
+18. [Asynchronous, Call] PostgreSQL DB, core backend schema -> Kafka reservations topic : WAL CDC (Debezium): Publish ReservationUpdated fat event (status: CANCELLED, cancel_reason: ADMIN_MANUAL_CANCEL) | Coords: [PtStartX=1036;PtStartY=-1875;PtEndX=1217;PtEndY=-1875;]
+19. [Synchronous, Call] Core Booking module -> API Gateway : 200 OK | Coords: [PtStartX=645;PtStartY=-1910;PtEndX=456;PtEndY=-1910;]
+20. [Synchronous, Call] API Gateway -> Frontend (React) : 200 OK | Coords: [PtStartX=446;PtStartY=-1957;PtEndX=266;PtEndY=-1957;]
+21. [Synchronous, Call] Frontend (React) -> User (Passenger / Admin) : Stop loader, render success checkmark modal, update reservation status to CANCELLED in admin UI | Coords: [PtStartX=256;PtStartY=-2024;PtEndX=102;PtEndY=-2024;]
+22. [Synchronous, Call] Core Booking module -> Core Booking module : Validate user ownership of the reservation (compare SecurityUtils.getCurrentUserId with reservation.user_id) | Coords: [PtStartX=655;PtStartY=-2146;PtEndX=660;PtEndY=-2161;]
+23. [Synchronous, Call] Core Booking module -> Core Booking module : User ownership validation status | Coords: [PtStartX=660;PtStartY=-2209;PtEndX=655;PtEndY=-2224;]
+24. [Synchronous, Call] Core Booking module -> Core Booking module : Validate departure time window (departure_time - now >= 15 minutes) | Coords: [PtStartX=655;PtStartY=-2355;PtEndX=660;PtEndY=-2370;]
+25. [Synchronous, Call] Core Booking module -> Core Booking module : Departure time window validation result | Coords: [PtStartX=660;PtStartY=-2435;PtEndX=655;PtEndY=-2450;]
+26. [Synchronous, Call] Core Booking module -> PostgreSQL DB, core backend schema : SQL update reservation status to CANCELLED, cancel_reason = 'USER_INITIATED' | Coords: [PtStartX=655;PtStartY=-2666;PtEndX=1026;PtEndY=-2666;]
+27. [Asynchronous, Call] PostgreSQL DB, core backend schema -> Kafka reservations topic : WAL CDC (Debezium): Publish ReservationUpdated fat event (status: CANCELLED, cancel_reason: USER_INITIATED) | Coords: [PtStartX=1036;PtStartY=-2737;PtEndX=1217;PtEndY=-2737;]
+28. [Synchronous, Call] Core Booking module -> API Gateway : 200 OK  | Coords: [PtStartX=645;PtStartY=-2772;PtEndX=456;PtEndY=-2772;]
+29. [Synchronous, Call] API Gateway -> Frontend (React) : 200 OK | Coords: [PtStartX=446;PtStartY=-2839;PtEndX=266;PtEndY=-2839;]
+30. [Synchronous, Call] Frontend (React) -> User (Passenger / Admin) : Stop loader, render success checkmark modal, update reservation status to CANCELLED in user bookings UI | Coords: [PtStartX=256;PtStartY=-2896;PtEndX=102;PtEndY=-2896;]

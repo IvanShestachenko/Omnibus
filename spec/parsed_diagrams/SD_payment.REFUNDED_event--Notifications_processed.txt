@@ -1,0 +1,36 @@
+=== DIAGRAM NAME: Payment.REFUNDED event --> Notifications ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Kafka payments topic (Type: Sequence) | Position: [Left=214;Top=50;Right=301;Bottom=1894;]
+- Notifications service (Type: Sequence) | Position: [Left=402;Top=50;Right=493;Bottom=1894;]
+- Core Booking module (Type: Sequence) | Position: [Left=591;Top=50;Right=708;Bottom=1894;]
+- User (Email box) (Type: Actor) | Position: [Left=1250;Top=50;Right=1343;Bottom=1894;]
+- Brevo SMTP Server (Type: Sequence) | Position: [Left=1037;Top=50;Right=1126;Bottom=1894;]
+- Kafka payments DLT topic (Type: Sequence) | Position: [Left=24;Top=50;Right=120;Bottom=1894;]
+- PostgreSQL DB: core backend schema (Type: Sequence) | Position: [Left=812;Top=50;Right=900;Bottom=1894;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: Unnamed/Generic Fragment) | Position: [Left=379;Top=824;Right=1360;Bottom=1622;]
+- Frame (Conditions: SMTP processing success OR SMTP-side error occurs) | Position: [Left=416;Top=1168;Right=1326;Bottom=1587;]
+
+=== NOTES ===
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Notifications service -> Kafka payments topic : poll next batch of events | Coords: [PtStartX=442;PtStartY=-161;PtEndX=262;PtEndY=-161;]
+2. [Synchronous, Call] Kafka payments topic -> Notifications service : Consume BATCH of PaymentUpdated events (status: REFUNDED) | Coords: [PtStartX=262;PtStartY=-234;PtEndX=442;PtEndY=-234;]
+3. [Synchronous, Call] Notifications service -> Core Booking module : GET /api/booking/internal/reservations/bulk?ids={reservationIds} Headers: {Authorization: Bearer <system_jwt_token>} | Coords: [PtStartX=452;PtStartY=-311;PtEndX=644;PtEndY=-311;]
+4. [Synchronous, Call] Core Booking module -> Core Booking module : Spring Security Filter Chain validates system token locally via public RSA key | Coords: [PtStartX=654;PtStartY=-367;PtEndX=659;PtEndY=-382;]
+5. [Synchronous, Call] Core Booking module -> Core Booking module : Authorize the request (role: SYSTEM) | Coords: [PtStartX=659;PtStartY=-425;PtEndX=654;PtEndY=-440;]
+6. [Synchronous, Call] Core Booking module -> PostgreSQL DB: core backend schema : SQL select fields of ReservationNotificationResponse DTOs for multiple reservationIds  | Coords: [PtStartX=654;PtStartY=-524;PtEndX=851;PtEndY=-524;]
+7. [Synchronous, Call] PostgreSQL DB: core backend schema -> Core Booking module : Return query results | Coords: [PtStartX=851;PtStartY=-610;PtEndX=654;PtEndY=-610;]
+8. [Synchronous, Call] Core Booking module -> Core Booking module : Map DB query results to the list of reservationNotificationResponse dtos | Coords: [PtStartX=654;PtStartY=-679;PtEndX=659;PtEndY=-694;]
+9. [Synchronous, Call] Core Booking module -> Notifications service : 200 OK (Map<Long, ReservationNotificationResponse> mapped to JSON) | Coords: [PtStartX=644;PtStartY=-762;PtEndX=452;PtEndY=-762;]
+10. [Synchronous, Call] Notifications service -> Notifications service : Get next event from batch & match with DTO from bulk http response map | Coords: [PtStartX=452;PtStartY=-919;PtEndX=457;PtEndY=-934;]
+11. [Synchronous, Call] Notifications service -> Brevo SMTP Server : POST /v3/smtp/email Body: (to: dto.userEmail, template: refund_confirmation, data: {...}) | Coords: [PtStartX=452;PtStartY=-1031;PtEndX=1076;PtEndY=-1031;]
+12. [Synchronous, Call] Brevo SMTP Server -> Brevo SMTP Server : Form email via REFUND_CONFIRMATION template and consumed data | Coords: [PtStartX=1086;PtStartY=-1088;PtEndX=1091;PtEndY=-1103;]
+13. [Synchronous, Call] Brevo SMTP Server -> Notifications service : 4xx / 5xx / timeout after 5 seconds wait  | Coords: [PtStartX=1076;PtStartY=-1240;PtEndX=452;PtEndY=-1240;]
+14. [Synchronous, Call] Notifications service -> Notifications service : Add the current event to failedEvents list, end the current iteration | Coords: [PtStartX=452;PtStartY=-1310;PtEndX=457;PtEndY=-1325;]
+15. [Synchronous, Call] Brevo SMTP Server -> Notifications service : 200 OK | Coords: [PtStartX=1076;PtStartY=-1458;PtEndX=452;PtEndY=-1458;]
+16. [Asynchronous, Call] Brevo SMTP Server -> User (Email box) : Deliver email to userEmail | Coords: [PtStartX=1086;PtStartY=-1539;PtEndX=1291;PtEndY=-1539;]
+17. [Synchronous, Call] Notifications service -> Kafka payments DLT topic : Publish all events from the failedEvents list to DLT topic (no retries) | Coords: [PtStartX=442;PtStartY=-1676;PtEndX=77;PtEndY=-1676;]
+18. [Synchronous, Call] Notifications service -> Kafka payments topic : Acknowledge & Commit offset (WHOLE BATCH COMMIT) | Coords: [PtStartX=442;PtStartY=-1758;PtEndX=262;PtEndY=-1758;]

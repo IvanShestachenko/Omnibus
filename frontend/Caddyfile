@@ -1,0 +1,36 @@
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	encode gzip
+
+	# The API keeps its /api prefix end to end: the Gateway routes on Path=/api/**.
+	handle /api/* {
+		reverse_proxy gateway:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# SPA fallback: react-router owns client-side paths, so unknown paths return index.html
+	# rather than 404 — but only after a real file lookup, so hashed assets still 404 properly.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

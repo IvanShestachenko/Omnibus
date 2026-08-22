@@ -1,0 +1,31 @@
+=== DIAGRAM NAME: TripDelay.UPDATED event --> Notifications ===
+
+=== DIAGRAM ELEMENTS (LIFELINES) ===
+- Core Booking module (Type: Sequence) | Position: [Left=459;Top=50;Right=548;Bottom=1312;]
+- User (Email box) (Type: Actor) | Position: [Left=1077;Top=50;Right=1167;Bottom=1312;]
+- Kafka trips topic (Type: Sequence) | Position: [Left=75;Top=50;Right=165;Bottom=1312;]
+- Brevo SMTP Server (Type: Sequence) | Position: [Left=873;Top=50;Right=962;Bottom=1312;]
+- PostgreSQL Db, core backend schema (Type: Sequence) | Position: [Left=650;Top=50;Right=766;Bottom=1312;]
+- Notification service  (Type: Sequence) | Position: [Left=256;Top=50;Right=346;Bottom=1312;]
+
+=== LOGIC FRAMES (COMBINED FRAGMENTS) ===
+- Frame (Conditions: Unnamed/Generic Fragment) | Position: [Left=241;Top=837;Right=1201;Bottom=1222;]
+
+=== NOTES ===
+- Content: "HTTP Response Handling: No error handling or DLT retries for 4xx/5xx HTTP response codes from Brevo SMTP. Unsuccessful email deliveries within the passenger loop are simply logged, and after the loop finishes, the offset for the single TripDelayUpdated event is committed to Kafka." | Attached To: [Message (200 OK)]
+
+=== SEQUENCE MESSAGES (ORDERED) ===
+1. [Synchronous, Call] Notification service  -> Kafka trips topic : poll next single TripDelayUpdated event | Coords: [PtStartX=296;PtStartY=-164;PtEndX=125;PtEndY=-164;]
+2. [Synchronous, Call] Kafka trips topic -> Notification service  : Consume TripDelayUpdated event (tripId, final_delay_minutes, latest_delayed_from_stop_id) | Coords: [PtStartX=125;PtStartY=-243;PtEndX=296;PtEndY=-243;]
+3. [Synchronous, Call] Notification service  -> Core Booking module : GET /api/booking/internal/delay-notifications?tripId={tripId}&delayedFromStopId={latest_delayed_from_stop_id} Headers: {"Authorization": "Bearer <system_jwt_token>"} | Coords: [PtStartX=306;PtStartY=-313;PtEndX=498;PtEndY=-313;]
+4. [Synchronous, Call] Core Booking module -> Core Booking module : Spring Security Filter Chain validates system token locally via public RSA key | Coords: [PtStartX=508;PtStartY=-363;PtEndX=513;PtEndY=-378;]
+5. [Synchronous, Call] Core Booking module -> Core Booking module : Authorize the request (role: SYSTEM) | Coords: [PtStartX=513;PtStartY=-431;PtEndX=508;PtEndY=-446;]
+6. [Synchronous, Call] Core Booking module -> PostgreSQL Db, core backend schema : SQL JOIN query across reservations, users, trips, route_stops & trip_delays to SELECT CONFIRMED reservations for tripId (WHERE NOT EXISTS (passenger is_boarded = true) AND origin stop is at or after delay origin according to trip.is_reverse) | Coords: [PtStartX=508;PtStartY=-550;PtEndX=703;PtEndY=-550;]
+7. [Synchronous, Call] PostgreSQL Db, core backend schema -> Core Booking module : SQL query results | Coords: [PtStartX=703;PtStartY=-609;PtEndX=508;PtEndY=-609;]
+8. [Synchronous, Call] Core Booking module -> Core Booking module : Map SQL query results to List<DelayNotificationResponse> DTOs | Coords: [PtStartX=508;PtStartY=-685;PtEndX=513;PtEndY=-700;]
+9. [Synchronous, Call] Core Booking module -> Notification service  : 200 OK (JSON List<DelayNotificationResponse>)  | Coords: [PtStartX=498;PtStartY=-784;PtEndX=306;PtEndY=-784;]
+10. [Synchronous, Call] Notification service  -> Brevo SMTP Server : POST /v3/smtp/email Body: (to: dto.userEmail, template: trip_delay_notification, data: {...}) | Coords: [PtStartX=306;PtStartY=-921;PtEndX=912;PtEndY=-921;]
+11. [Synchronous, Call] Brevo SMTP Server -> Brevo SMTP Server : Form email with trip delay notification template & data from the request | Coords: [PtStartX=922;PtStartY=-978;PtEndX=927;PtEndY=-993;]
+12. [Synchronous, Call] Brevo SMTP Server -> Notification service  : 200 OK | Coords: [PtStartX=912;PtStartY=-1063;PtEndX=306;PtEndY=-1063;]
+13. [Asynchronous, Call] Brevo SMTP Server -> User (Email box) : Deliver trip delay notification email to userEmail | Coords: [PtStartX=922;PtStartY=-1125;PtEndX=1117;PtEndY=-1125;]
+14. [Synchronous, Call] Notification service  -> Kafka trips topic : Acknowledge & Commit offset for TripDelayUpdated event | Coords: [PtStartX=296;PtStartY=-1277;PtEndX=125;PtEndY=-1277;]

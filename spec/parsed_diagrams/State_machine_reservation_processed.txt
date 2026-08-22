@@ -1,0 +1,27 @@
+=== DIAGRAM NAME: Reservation state machine ===
+
+=== ELEMENTS (STATES & PSEUDO-STATES) ===
+- Type: [State] | Name: "Completed" | Position: [Left=87;Top=851;Right=207;Bottom=911;]
+- Type: [State] | Name: "Confirmed" | Position: [Left=328;Top=594;Right=448;Bottom=654;]
+- Type: [State] | Name: "Pending" | Position: [Left=578;Top=446;Right=698;Bottom=506;]
+- Type: [State] | Name: "Expired" | Position: [Left=328;Top=851;Right=448;Bottom=911;]
+- Type: [State] | Name: "Timed_out" | Position: [Left=814;Top=593;Right=934;Bottom=653;]
+- Type: [PseudoState (initial)] | Name: "Initial" | Position: [Left=627;Top=284;Right=647;Bottom=304;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=864;Top=724;Right=884;Bottom=744;]
+- Type: [State] | Name: "Cancelled" | Position: [Left=581;Top=851;Right=701;Bottom=911;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=631;Top=989;Right=651;Bottom=1009;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=137;Top=990;Right=157;Bottom=1010;]
+- Type: [PseudoState (final)] | Name: "Final" | Position: [Left=378;Top=989;Right=398;Bottom=1009;]
+
+=== TRANSITIONS (STATE FLOWS) ===
+- Event: "createReservation" | Source: "Initial" -> Target: "Pending" | Guard: [originStop.sequenceOrder < targetStop.sequenceOrder && boardingStop.departureTime > currentTime && requestedSeatsAvailable && noActivePendingReservation] | Effect: [scheduleTimeoutTimer(10m)]
+- Event: "cancelPendingReservation" | Source: "Pending" -> Target: "Cancelled" | Guard: [Payment.COMPLETED event consumed && trip.status == CANCELLED] | Effect: [cancel_reason = TRIP_CANCELLED_DURING_PAYMENT]
+- Event: "timeoutReservation" | Source: "Pending" -> Target: "Timed_out" | Guard: [10-minute TimeoutTimer ran out before Core consumed Payment.COMPLETED event from Payment Service] | Effect: [None]
+- Event: "confirmReservation" | Source: "Pending" -> Target: "Confirmed" | Guard: [Payment.COMPLETED event consumed by Core before 10-minute TimeoutTimer runs out && trip is not cancelled] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Cancelled" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Completed" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "finalizeReservation" | Source: "Confirmed" -> Target: "Completed" | Guard: [TripUpdated(status: COMPLETED) event consumed && at least 1 ReservationPassenger.is_boarded == true] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Expired" -> Target: "Final" | Guard: [None] | Effect: [None]
+- Event: "finaliseReservation" | Source: "Confirmed" -> Target: "Expired" | Guard: [TripUpdated(status: COMPLETED) event consumed && is_boarded == false (no ReservationPassenger boarded for this reservation)] | Effect: [None]
+- Event: "cancelReservation" | Source: "Confirmed" -> Target: "Cancelled" | Guard: [noPassengersBoarded && (hasRole('ROLE_ADMIN') || (hasRole('ROLE_PASSENGER') && isOwner && departureTime - now >= 15m))] | Effect: [None]
+- Event: "Unnamed Transition" | Source: "Timed_out" -> Target: "Final" | Guard: [None] | Effect: [None]

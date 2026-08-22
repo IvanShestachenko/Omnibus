@@ -5,12 +5,16 @@ services:
     restart: unless-stopped
     init: true
     ports:
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:-8081}:8080"
     depends_on:
       key-init:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       PORT: "8080"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
@@ -19,6 +23,20 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       JWT_PRIVATE_KEY: file:/run/secrets/jwt/private.pem
       JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:?Set INTERNAL_SYSTEM_TOKEN to at least 32 random characters}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CDC_ENABLED: "true"
+      CDC_TOPIC: omnibus.cache-invalidation
+      RESERVATIONS_CDC_TOPIC: omnibus.reservations
+      CDC_INSTANCE_ID: compose
+      PAYMENT_CDC_ENABLED: "true"
+      PAYMENT_CDC_TOPIC: omnibus.payments
+      PAYMENT_CDC_CONSUMER_GROUP_ID: omnibus-booking-payment-confirmation-v1
+      RESERVATION_TIMEOUT_ENABLED: "true"
+      RESERVATION_TIMEOUT_REDIS_ADDRESS: redis://redis:6379
+      TRIP_SEARCH_CACHE_ENABLED: "true"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
+      CONSOLE_LOG_STRUCTURED_FORMAT: ecs
     volumes:
       - jwt_keys:/run/secrets/jwt:ro
     read_only: true
@@ -27,6 +45,144 @@ services:
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: payment-service/Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${PAYMENT_SERVICE_PORT:-8082}:8080"
+    depends_on:
+      key-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      app:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
+      JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:?Set INTERNAL_SYSTEM_TOKEN to at least 32 random characters}
+      CORE_BACKEND_URI: http://app:8080
+      PAYMENT_GATEWAY_PROVIDER: mock
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENT_REFUND_COMMANDS_ENABLED: "true"
+      PAYMENT_REFUND_COMMANDS_TOPIC: omnibus.payment-refund-commands
+      PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID: omnibus-payment-refund-execution-v1
+      PAYMENT_RESERVATIONS_ENABLED: "true"
+      PAYMENT_RESERVATIONS_TOPIC: omnibus.reservations
+      PAYMENT_RESERVATIONS_RETRY_TOPIC: omnibus.reservation-timeout-retry
+      PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID: omnibus-payment-reservation-lifecycle-v1
+      CONSOLE_LOG_STRUCTURED_FORMAT: ecs
+    volumes:
+      - jwt_public_key:/run/secrets/jwt:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      key-init:
+        condition: service_completed_successfully
+      app:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      debezium-init:
+        condition: service_completed_successfully
+    environment:
+      PORT: "8080"
+      BACKEND_URI: http://app:8080
+      PAYMENT_SERVICE_URI: http://payment-service:8080
+      JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
+      GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_WINDOW:-5000}
+      GATEWAY_RATE_LIMIT_WINDOW: ${GATEWAY_RATE_LIMIT_WINDOW:-5m}
+      # Behind the `web` reverse proxy this must be 1, otherwise every request is attributed to
+      # Caddy's container IP and all clients share a single rate-limit bucket. 0 for direct access.
+      GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS: ${GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS:-0}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
+      CONSOLE_LOG_STRUCTURED_FORMAT: ecs
+    volumes:
+      - jwt_public_key:/run/secrets/jwt:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  # Vite dev server, not a production image: sources are bind-mounted for hot reload and
+  # dependencies live in a named volume so the container never sees the host's platform-specific
+  # rollup/esbuild binaries.
+  frontend:
+    image: node:22-alpine
+    profiles: ["dev"]
+    restart: unless-stopped
+    init: true
+    working_dir: /app
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      gateway:
+        condition: service_started
+    environment:
+      # Resolved by the browser, so this is the host address of the Gateway, not the compose alias.
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
+      VITE_USE_POLLING: ${VITE_USE_POLLING:-true}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -d node_modules/vite ]; then npm ci; fi
+        exec npm run dev -- --host 0.0.0.0 --port 5173
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
+
+  # Production surface: the only container published to a non-loopback address. Serves the built
+  # client and proxies /api to the Gateway, so client and API share one origin.
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    profiles: ["prod"]
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-80}:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /config:size=8m
+      - /data:size=8m
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
 
   key-init:
     image: alpine:3.21
@@ -37,13 +193,17 @@ services:
       - |
         cp /input/private.pem /output/private.pem
         cp /input/public.pem /output/public.pem
+        cp /input/public.pem /public-output/public.pem
         chown 10001:10001 /output/private.pem /output/public.pem
+        chown 10001:10001 /public-output/public.pem
         chmod 0400 /output/private.pem
         chmod 0440 /output/public.pem
+        chmod 0440 /public-output/public.pem
     volumes:
       - ${JWT_PRIVATE_KEY_FILE:?Set JWT_PRIVATE_KEY_FILE to an external PEM path}:/input/private.pem:ro
       - ${JWT_PUBLIC_KEY_FILE:?Set JWT_PUBLIC_KEY_FILE to an external PEM path}:/input/public.pem:ro
       - jwt_keys:/output
+      - jwt_public_key:/public-output
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -51,6 +211,16 @@ services:
   postgres:
     image: postgres:15-alpine
     restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=4
+      - -c
+      - max_wal_senders=4
+      - -c
+      - max_slot_wal_keep_size=512MB
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-appdb}
       POSTGRES_USER: ${POSTGRES_USER:-app}
@@ -71,6 +241,266 @@ services:
       - no-new-privileges:true
     stop_grace_period: 30s
 
+  redis:
+    image: redis:7.2.14-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  kafka:
+    image: apache/kafka:4.1.2
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: "1"
+      KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "1"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_OFFSETS_RETENTION_MINUTES: "1440"
+      KAFKA_TRANSACTION_STATE_LOG_NUM_PARTITIONS: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  kafka-init:
+    image: apache/kafka:4.1.2
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        topics='/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092'
+        $$topics --create --if-not-exists --topic omnibus.cache-invalidation \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete \
+          --config retention.ms=86400000 \
+          --config retention.bytes=268435456 \
+          --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic omnibus.payments \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete \
+          --config retention.ms=604800000 \
+          --config retention.bytes=268435456 \
+          --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic omnibus.reservations \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete \
+          --config retention.ms=604800000 \
+          --config retention.bytes=268435456 \
+          --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic omnibus.reservation-timeout-retry \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete \
+          --config retention.ms=604800000 \
+          --config retention.bytes=268435456 \
+          --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic omnibus.payment-refund-commands \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=compact \
+          --config segment.bytes=67108864
+        $$topics --create --if-not-exists --topic __debezium-heartbeat.omnibus-cdc \
+          --partitions 1 --replication-factor 1 \
+          --config cleanup.policy=delete --config retention.ms=3600000
+        $$topics --create --if-not-exists --topic omnibus-connect-configs \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+        $$topics --create --if-not-exists --topic omnibus-connect-offsets \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+        $$topics --create --if-not-exists --topic omnibus-connect-status \
+          --partitions 1 --replication-factor 1 --config cleanup.policy=compact
+    security_opt:
+      - no-new-privileges:true
+
+  debezium-connect:
+    image: quay.io/debezium/connect:3.5.2.Final
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DEBEZIUM_CONNECT_PORT:-8083}:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: omnibus-connect
+      CONFIG_STORAGE_TOPIC: omnibus-connect-configs
+      OFFSET_STORAGE_TOPIC: omnibus-connect-offsets
+      STATUS_STORAGE_TOPIC: omnibus-connect-status
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN: ^POSTGRES_(DB|USER|PASSWORD)$$
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
+      HEAP_OPTS: -Xms256m -Xmx384m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl --fail --silent http://127.0.0.1:8083/connectors >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  debezium-init:
+    image: curlimages/curl:8.12.1
+    restart: "no"
+    depends_on:
+      app:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      debezium-connect:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        curl --fail --silent --show-error \
+          --request PUT \
+          --header 'Content-Type: application/json' \
+          --data-binary @/config/omnibus-postgres-connector.json \
+          http://debezium-connect:8083/connectors/omnibus-postgres-cdc/config
+        attempt=0
+        while :; do
+          status="$$(curl --fail --silent \
+            http://debezium-connect:8083/connectors/omnibus-postgres-cdc/status || true)"
+          running="$$(printf '%s' "$$status" | grep -o '"state":"RUNNING"' | wc -l | tr -d ' ')"
+          [ "$$running" -ge 2 ] && break
+          attempt=$$((attempt + 1))
+          # CREATE_REPLICATION_SLOT blocks until every in-flight transaction drains, and the
+          # connector retries that for up to six 90s attempts. The backend reports healthy on its
+          # liveness probe well before demo seeding commits, so the ceiling has to outlast both.
+          [ "$$attempt" -lt 330 ] || {
+            printf '%s\n' "Connector or task did not reach RUNNING: $$status" >&2
+            exit 1
+          }
+          sleep 2
+        done
+    volumes:
+      - ./deploy/debezium/omnibus-postgres-connector.json:/config/omnibus-postgres-connector.json:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+  cdc-cache-bootstrap:
+    image: apache/kafka:4.1.2
+    restart: "no"
+    depends_on:
+      cdc-row-republish:
+        condition: service_completed_successfully
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        printf '%s\n' '{"op":"r","source":{"table":"__cache_bootstrap"}}' \
+          | /opt/kafka/bin/kafka-console-producer.sh \
+              --bootstrap-server kafka:9092 \
+              --topic omnibus.cache-invalidation
+    security_opt:
+      - no-new-privileges:true
+
+  cdc-row-republish:
+    image: postgres:15-alpine
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      debezium-init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in an ignored .env file}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        psql --host postgres \
+          --username "$$POSTGRES_USER" \
+          --dbname "$$POSTGRES_DB" \
+          --set ON_ERROR_STOP=1 \
+          --command 'UPDATE payment_refund_command SET requested_at = requested_at;'
+        psql --host postgres \
+          --username "$$POSTGRES_USER" \
+          --dbname "$$POSTGRES_DB" \
+          --set ON_ERROR_STOP=1 \
+          --command "UPDATE reservation SET updated_at = updated_at WHERE status IN ('TIMED_OUT', 'CANCELLED');"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   postgres_data:
+  redis_data:
+  kafka_data:
   jwt_keys:
+  jwt_public_key:
+  frontend_node_modules:

@@ -1,0 +1,9 @@
+**
+!.mvn/
+!.mvn/**
+!mvnw
+!payment-service/
+!payment-service/pom.xml
+!payment-service/src/
+!payment-service/src/main/
+!payment-service/src/main/**

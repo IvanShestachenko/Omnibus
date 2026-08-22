@@ -64,9 +64,7 @@ public abstract class User extends BaseEntity {
     @OneToMany(mappedBy = "user")
     private Set<Reservation> reservations = new HashSet<>();
 
-    @JsonIgnore
-    @OneToMany(mappedBy = "user")
-    private Set<Payment> payments = new HashSet<>();
+
 
     protected User() {}
 
@@ -179,11 +177,5 @@ public abstract class User extends BaseEntity {
         this.reservations = reservations;
     }
 
-    public Set<Payment> getPayments() {
-        return payments;
-    }
 
-    public void setPayments(Set<Payment> payments) {
-        this.payments = payments;
-    }
 }

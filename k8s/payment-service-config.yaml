@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-service-config
+  namespace: omnibus
+data:
+  PORT: "8080"
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bus2holiday
+  SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+  SPRING_SQL_INIT_MODE: never
+  CORE_BACKEND_URI: http://backend:8080
+  PAYMENT_GATEWAY_PROVIDER: mock
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  PAYMENT_REFUND_COMMANDS_ENABLED: "true"
+  PAYMENT_REFUND_COMMANDS_TOPIC: omnibus.payment-refund-commands
+  PAYMENT_REFUND_COMMANDS_CONSUMER_GROUP_ID: omnibus-payment-refund-execution-v1
+  PAYMENT_RESERVATIONS_ENABLED: "true"
+  PAYMENT_RESERVATIONS_TOPIC: omnibus.reservations
+  PAYMENT_RESERVATIONS_RETRY_TOPIC: omnibus.reservation-timeout-retry
+  PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID: omnibus-payment-reservation-lifecycle-v1
+  CONSOLE_LOG_STRUCTURED_FORMAT: ecs

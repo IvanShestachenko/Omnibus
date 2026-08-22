@@ -97,8 +97,21 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ReservationExpiredException.class)
     public ResponseEntity<ApiError> handleReservationExpired(ReservationExpiredException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
+        return ResponseEntity.status(HttpStatus.GONE)
                 .body(new ApiError("Reservation expired", ex.getMessage()));
+    }
+
+    @ExceptionHandler(PaymentEligibilityExpiredException.class)
+    public ResponseEntity<ApiError> handlePaymentEligibilityExpired(
+            PaymentEligibilityExpiredException ex) {
+        return ResponseEntity.status(HttpStatus.GONE)
+                .body(new ApiError("Reservation expired", ex.getMessage()));
+    }
+
+    @ExceptionHandler(PaymentNotAllowedException.class)
+    public ResponseEntity<ApiError> handlePaymentNotAllowed(PaymentNotAllowedException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ApiError("Payment not allowed", ex.getMessage()));
     }
 
     @ExceptionHandler(ForbiddenException.class)

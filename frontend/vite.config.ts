@@ -10,7 +10,12 @@ export default defineConfig(({ mode }) => {
     throw new Error('VITE_API_BASE_URL is required for production builds')
   }
 
+  // Bind-mounted sources inside a container get no inotify events from the Windows/macOS host,
+  // so hot reload only works if the watcher polls instead.
+  const usePolling = (process.env.VITE_USE_POLLING || env.VITE_USE_POLLING) === 'true'
+
   return {
     plugins: [react()],
+    server: usePolling ? { watch: { usePolling: true, interval: 300 } } : {},
   }
 })

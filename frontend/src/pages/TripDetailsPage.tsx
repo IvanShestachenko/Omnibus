@@ -395,7 +395,7 @@ export const TripDetailsPage: React.FC = () => {
         reservationId: res.id
       }));
 
-      // Success: redirect to mockup payment page (do NOT use replace: true, allowing back navigation)
+      // Keep the booking page in history so Back can restore the form before another attempt.
       navigate(`/payment/${res.id}`);
     } catch (err) {
       const error = err as { response?: { data?: { message?: string }; status?: number }; message?: string };

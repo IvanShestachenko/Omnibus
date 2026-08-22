@@ -1,11 +1,11 @@
 package cz.cvut.ear.bus2holiday.config;
 
-import com.github.benmanes.caffeine.cache.Cache;
-
 import cz.cvut.ear.bus2holiday.model.Passenger;
 import cz.cvut.ear.bus2holiday.model.User;
+import cz.cvut.ear.bus2holiday.security.InternalSystemAuthenticationFilter;
 import cz.cvut.ear.bus2holiday.security.JwtVerifier;
 import cz.cvut.ear.bus2holiday.security.model.UserDetails;
+import cz.cvut.ear.bus2holiday.security.revocation.AccountAccessDecisionService;
 
 import io.jsonwebtoken.Claims;
 
@@ -31,8 +31,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Authenticates requests purely from the JWT's verified claims (RS256, public key only) - no
- * database lookup or call back to the Auth module happens on the request path.
+ * Authenticates requests from verified JWT claims after consulting the local account-revocation
+ * projection. The projection uses PostgreSQL only while CDC is bootstrapping or degraded.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -40,11 +40,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger LOG = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtVerifier jwtVerifier;
-    private final Cache<Long, Boolean> bannedUsersCache;
+    private final AccountAccessDecisionService accountAccessDecisionService;
 
-    public JwtAuthenticationFilter(JwtVerifier jwtVerifier, Cache<Long, Boolean> bannedUsersCache) {
+    public JwtAuthenticationFilter(
+            JwtVerifier jwtVerifier,
+            AccountAccessDecisionService accountAccessDecisionService) {
         this.jwtVerifier = jwtVerifier;
-        this.bannedUsersCache = bannedUsersCache;
+        this.accountAccessDecisionService = accountAccessDecisionService;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
+        return InternalSystemAuthenticationFilter.isInternalRequest(request);
     }
 
     @Override
@@ -60,7 +67,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Claims claims = jwtVerifier.parseClaims(jwt);
                 Long userId = claims.get("userId", Long.class);
 
-                if (bannedUsersCache.getIfPresent(userId) == null) {
+                if (accountAccessDecisionService.isAccountActive(userId)) {
                     // Detached stub, never persisted — concrete subtype is irrelevant since the
                     // authenticated roles come from the JWT's "roles" claim, not getRoleName().
                     User principal = new Passenger();

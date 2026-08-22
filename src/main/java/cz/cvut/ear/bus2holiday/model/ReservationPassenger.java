@@ -25,6 +25,9 @@ public class ReservationPassenger extends BaseEntity {
     @Column(name = "seat_number", nullable = false, length = 10)
     private String seatNumber;
 
+    @Column(name = "is_panoramic", nullable = false)
+    private boolean isPanoramic = false;
+
     public Reservation getReservation() {
         return reservation;
     }
@@ -63,5 +66,13 @@ public class ReservationPassenger extends BaseEntity {
 
     public void setSeatNumber(String seatNumber) {
         this.seatNumber = seatNumber;
+    }
+
+    public boolean isPanoramic() {
+        return isPanoramic;
+    }
+
+    public void setPanoramic(boolean panoramic) {
+        isPanoramic = panoramic;
     }
 }

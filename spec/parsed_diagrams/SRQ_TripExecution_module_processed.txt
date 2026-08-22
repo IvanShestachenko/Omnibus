@@ -1,0 +1,22 @@
+=== DIAGRAM NAME: TripExection module SRQ ===
+
+=== REQUIREMENTS ===
+- [Functional] "GET /api/trip-execution/trips" | Description: Authorization: Driver  Fetches assigned active and upcoming trips (SCHEDULED, IN_PROGRESS) for the currently authenticated driver (extracted from JWT SecurityContext), returning List&lt;DriverTripResponse&gt; DTOs.
+- [Functional] "POST /api/trip-execution/trips/{id}/start" | Description: Authorization: Driver  Driver initiates trip execution, transitioning trip status from SCHEDULED to IN_PROGRESS.
+- [Functional] "POST /api/trip-execution/trips/{id}/cancel" | Description: Authorization: Admin, SuperAdmin  Admin cancels a SCHEDULED trip transitioning status to CANCELLED and setting cancel_reason = ADMIN_MANUAL_CANCEL, firing Debezium CDC for bulk reservation cancellation and Stripe refunds.
+- [Functional] "POST /api/trip-execution/check-in" | Description: Authorization: Driver  Driver scans passenger QR code or manually performs boarding check-in, setting is_boarded = true and recording boarded_at timestamp. Restricted to a driver that is assigned to the trip.
+- [Functional] "POST /api/trip-execution/trips/{id}/delay" | Description: Authorization: - Driver on IN_PROGRESS trips assigned to them (trip.driver_id == currentUserId) - Admin, SuperAdmin on any SCHEDULED or IN_PROGRESS trips  Registers a trip delay (recording delayedFromStopId and delayMinutes), firing a Debezium CDC event to trips topic for notification dispatch.
+- [Functional] "POST /api/trip-execution/trips/{id}/finish" | Description: Authorization: Driver  Driver completes trip execution, transitioning trip status from IN_PROGRESS to COMPLETED. Restricted to an assigned driver.
+- [Functional] "GET /api/trip-execution/trips/{tripId}/reservations" | Description: Authorization: - Driver, for a trip that is assigned to them - Admin, SuperAdmin for any trip
+
+=== EXTERNAL COMPONENTS (STUBS) ===
+- [Component] "Trip Execution Module"
+
+=== TRACEABILITY LINKS (ARROWS) ===
+- Type: [Realisation] | Source: "POST /api/trip-execution/trips/{id}/finish" -> Target: "Trip Execution Module"
+- Type: [Realisation] | Source: "POST /api/trip-execution/trips/{id}/cancel" -> Target: "Trip Execution Module"
+- Type: [Realisation] | Source: "POST /api/trip-execution/check-in" -> Target: "Trip Execution Module"
+- Type: [Realisation] | Source: "GET /api/trip-execution/trips/{tripId}/reservations" -> Target: "Trip Execution Module"
+- Type: [Realisation] | Source: "POST /api/trip-execution/trips/{id}/start" -> Target: "Trip Execution Module"
+- Type: [Realisation] | Source: "POST /api/trip-execution/trips/{id}/delay" -> Target: "Trip Execution Module"
+- Type: [Realisation] | Source: "GET /api/trip-execution/trips" -> Target: "Trip Execution Module"

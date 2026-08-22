@@ -8,7 +8,7 @@
 	"variable": [
 		{
 			"key": "baseUrl",
-			"value": "http://localhost:8081",
+			"value": "http://localhost:8080",
 			"type": "string"
 		},
 		{
@@ -33,6 +33,11 @@
 		},
 		{
 			"key": "reservationId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "paymentToken",
 			"value": "",
 			"type": "string"
 		},
@@ -766,14 +771,21 @@
 					}
 				},
 				{
-					"name": "4.4 Pay for Reservation",
+					"name": "4.4 Initiate Payment",
 					"event": [
 						{
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test('Payment successful - Status 200', function () {",
-									"    pm.response.to.have.status(200);",
+									"pm.test('Payment session created or reused', function () {",
+									"    pm.expect([200, 201]).to.include(pm.response.code);",
+									"});",
+									"",
+									"var jsonData = pm.response.json();",
+									"pm.collectionVariables.set('paymentToken', jsonData.paymentToken);",
+									"pm.test('Payment waits for confirmation', function () {",
+									"    pm.expect(jsonData.status).to.eql('PENDING');",
+									"    pm.expect(jsonData.nextAction).to.eql('CONFIRM_PAYMENT');",
 									"});"
 								],
 								"type": "text/javascript"
@@ -786,17 +798,67 @@
 							{
 								"key": "Authorization",
 								"value": "Bearer {{userToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
 							}
 						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"reservationId\": {{reservationId}},\n    \"paymentMethodId\": \"pm_mock_success\"\n}"
+						},
 						"url": {
-							"raw": "{{baseUrl}}/api/reservations/{{reservationId}}/pay",
+							"raw": "{{baseUrl}}/api/payments",
 							"host": ["{{baseUrl}}"],
-							"path": ["api", "reservations", "{{reservationId}}", "pay"]
+							"path": ["api", "payments"]
 						}
 					}
 				},
 				{
-					"name": "4.5 Cancel Reservation",
+					"name": "4.5 Confirm Payment",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Provider result persisted - Status 200', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test('Mock payment completed', function () {",
+									"    pm.expect(pm.response.json().status).to.eql('COMPLETED');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{userToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"paymentToken\": \"{{paymentToken}}\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/payments/confirm",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "payments", "confirm"]
+						}
+					}
+				},
+				{
+					"name": "4.6 Cancel Reservation",
 					"event": [
 						{
 							"listen": "test",
@@ -826,7 +888,7 @@
 					}
 				},
 				{
-					"name": "4.6 Duplicate Seat Booking (Conflict)",
+					"name": "4.7 Duplicate Seat Booking (Conflict)",
 					"event": [
 						{
 							"listen": "test",

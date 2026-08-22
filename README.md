@@ -53,6 +53,10 @@ This project is built around a live, complex search and booking algorithm for tr
 | **JPA / Hibernate** | 6.6 | ORM with native PostgreSQL enum support |
 | **PostgreSQL** | 15 | Primary database |
 | **Flyway** | 11.x | Versioned database schema migrations |
+| **Caffeine** | Spring Boot managed | Per-pod Trip Search and account-state caches |
+| **Redis** | 7.2 | Durable distributed reservation deadline queue |
+| **Kafka** | 4.1.2 | Broadcast transport for cache invalidation |
+| **Debezium** | 3.5.2.Final | PostgreSQL WAL change-data capture |
 | **Lombok** | 1.18 | Boilerplate reduction |
 | **JUnit 5 + Mockito** | 5.12 | Unit testing |
 | **Testcontainers** | 1.21 | Integration tests with real PostgreSQL |
@@ -109,7 +113,9 @@ nss/
 │   │   └── main.tsx              # React client DOM entry point
 │   ├── vite.config.ts            # Vite compiler configuration
 │   └── package.json              # Frontend dependencies and run scripts
-├── docker-compose.yml            # Container definitions for PostgreSQL & backend
+├── deploy/debezium/              # PostgreSQL CDC connector configuration
+├── k8s/                          # k3s runtime manifests
+├── docker-compose.yml            # Full local stack: frontend, gateway, backend, payment, infra
 ├── Dockerfile                    # Backend Docker build instructions
 └── pom.xml                       # Maven build descriptor
 ```
@@ -128,8 +134,10 @@ nss/
 
 ### Option A — Docker Compose (Recommended)
 
-Starts PostgreSQL + the Spring Boot app in one command:
+Brings up the whole stack in one command: PostgreSQL, Redis, single-node Kafka, Debezium
+Connect, the Core Backend, the Payment Service, the API Gateway, and the Vite frontend.
 
+**1. Generate a local JWT keypair:**
 ```bash
 mkdir -p .local/keys
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
@@ -137,21 +145,42 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
 openssl pkey -in .local/keys/jwt-private.pem -pubout \
   -out .local/keys/jwt-public.pem
 chmod 0600 .local/keys/jwt-private.pem
-
-cat > .env <<'EOF'
-POSTGRES_DB=appdb
-POSTGRES_USER=app
-POSTGRES_PASSWORD=replace-with-a-random-local-password
-JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
-JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
-EOF
-
-docker compose up --build
-# Backend: http://localhost:8080
 ```
 
-The `.env` and `.local/` paths are ignored by Git. Compose mounts the PEM files as
+**2. Create `.env` from the template and fill in the two secrets:**
+```bash
+cp .env.example .env
+openssl rand -hex 16   # -> POSTGRES_PASSWORD
+openssl rand -hex 32   # -> INTERNAL_SYSTEM_TOKEN
+```
+
+**3. Start everything:**
+```bash
+docker compose up --build
+```
+
+| Surface | URL | Notes |
+|---------|-----|-------|
+| Frontend | http://localhost:5173 | Vite dev server, hot reload from your working tree |
+| API Gateway | http://localhost:8080 | The only entry point the frontend uses |
+| Core Backend | http://localhost:8081 | Loopback-only, for probing during testing |
+| Payment Service | http://localhost:8082 | Loopback-only direct probe; browser traffic uses the Gateway |
+| Debezium Connect | http://localhost:8083 | Connector status and CDC troubleshooting |
+
+The Gateway gives `/api/payments` and `/api/payments/**` a higher-priority route to the Payment
+Service, then sends the remaining `/api/**` traffic to Core. The browser uses the same Gateway
+origin for both services. Payment endpoints require a passenger JWT and the Payment Service
+validates its signature again; direct port `8082` is kept only for local diagnostics.
+
+`.env`, `.env.*`, and `.local/` are ignored by Git. Compose mounts the PEM files as
 read-only secrets; no signing key is included in the image or application JAR.
+
+`SPRING_PROFILES_ACTIVE=demo` in `.env.example` loads the synthetic dataset so there are
+trips to search and book immediately. Drop it for an empty, migration-only schema.
+
+The frontend service bind-mounts `./frontend` and keeps `node_modules` in a named volume, so
+the container never picks up host-platform rollup/esbuild binaries. After changing
+dependencies, refresh it with `docker compose run --rm frontend npm ci`.
 
 ---
 
@@ -201,18 +230,18 @@ npm run dev
 
 ### Option C — GitLab CI and k3s Deployment
 
-The repository's production path builds the backend image in GitLab CI, tags the
-deployment with the exact commit SHA, and applies the manifests in `k8s/` to the
-single-node k3s environment. The frontend pipeline independently lints, audits, and
-builds the Vite client; the live client is hosted on Vercel. Set the required
-`VITE_API_BASE_URL` Vercel project environment variable to the public backend API URL
-(including `/api`). Direct production builds fail instead of silently targeting the
-frontend origin when this value is missing. Merge-request CI uses a non-routable
-`.invalid` URL only to validate the build; set an unprotected, environment-scoped
-GitLab variable if its frontend artifact will be deployed.
+The repository's production path builds separate backend, Payment Service, and API Gateway images
+in GitLab CI, tags all Deployments with the exact commit SHA, and applies the manifests in `k8s/`
+to the single-node k3s environment. Traefik exposes only `/api` through the Gateway; the backend
+and Payment Service remain internal ClusterIP services. The frontend pipeline independently lints, audits, and builds the
+Vite client; the live client is hosted on Vercel. Set the required `VITE_API_BASE_URL` Vercel
+project environment variable to the public Gateway API URL (including `/api`). Direct production
+builds fail instead of silently targeting the frontend origin when this value is missing.
+Merge-request CI uses a non-routable `.invalid` URL only to validate the build; set an
+unprotected, environment-scoped GitLab variable if its frontend artifact will be deployed.
 
-The deploy job requires protected GitLab variables for kubeconfig, database
-credentials, both base64-encoded RSA PEM files, the ingress hostname, and the
+The deploy job requires protected GitLab variables for kubeconfig, database credentials, an
+internal service token, both base64-encoded RSA PEM files, the ingress hostname, and the
 cert-manager ClusterIssuer. It validates every required value before changing the
 cluster. See [Operations](docs/OPERATIONS.md) for the complete variable list,
 rollout procedure, backup, rollback, and key rotation.
@@ -265,7 +294,7 @@ rollout procedure, backup, rollback, and key rotation.
 ## Key Backend Features
 
 ### Live Search & Seat Booking Logic (NSS/EAR)
-- **Real-Time Segment Availability:** Searches perform live, un-cached queries across routes (`Route`), trips (`Trip`), and bookings. Calculates segment-level vacancy by evaluating `Reservation` and `ReservationPassenger` entities (replacing obsolete BookedSegments).
+- **CDC-invalidated search cache:** Final public search responses are cached for 30 seconds in each backend pod. Debezium reads PostgreSQL WAL and broadcasts relevant row changes through Kafka; every pod then clears its own Caffeine cache. Booking still verifies seat availability against PostgreSQL under an advisory lock.
 - **Dynamic Surcharges:** Surcharges are calculated dynamically based on time of day, international borders, and premium panoramic seats.
 - **Pre-Generated Routes & Occupancy:** The database contains 53 pre-generated routes across Europe with regular schedules for six months and millions of pre-loaded segment bookings. Occupancy ranges from 25% for trips 6 months out to 80% for current-week trips.
 - **Immediate Currency Updates:** Changing the preferred currency in the header immediately updates the database (`preferred_currency` column on User) and recalculates all prices site-wide.
@@ -319,8 +348,30 @@ rollout procedure, backup, rollback, and key rotation.
 | `GET` | `/api/reservations` | My reservations |
 | `POST` | `/api/reservations` | Create a reservation |
 | `DELETE` | `/api/reservations/{id}` | Cancel a reservation |
-| `POST` | `/api/reservations/{id}/pay` | Pay for a reservation |
 | `GET` | `/api/drivers/me/trips` | My trips (driver only) |
+
+### Passenger payment flow
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/payments` | Create or idempotently reuse a provider session |
+| `POST` | `/api/payments/confirm` | Read and persist the terminal provider result |
+
+The bundled provider is a deterministic mock. Use `pm_mock_success`, `pm_mock_decline`, or
+`pm_mock_timeout` as `paymentMethodId`; no card data or real money is involved. The timeout method
+delays the first response so the UI can lose the response and retry the same initiation safely.
+
+```bash
+curl -X POST http://localhost:8080/api/payments \
+  -H 'Authorization: Bearer <passenger-jwt>' \
+  -H 'Content-Type: application/json' \
+  -d '{"reservationId": 42, "paymentMethodId": "pm_mock_success"}'
+
+curl -X POST http://localhost:8080/api/payments/confirm \
+  -H 'Authorization: Bearer <passenger-jwt>' \
+  -H 'Content-Type: application/json' \
+  -d '{"paymentToken": "<token-from-initiation>"}'
+```
 
 ### Admin only
 | Method | Endpoint | Description |
@@ -385,33 +436,85 @@ rollout procedure, backup, rollback, and key rotation.
 
 ![Component Diagram - microservices, Caffeine in-memory cache](Component%20Diagram%20-%20microservices,%20Caffeine%20in-memory%20cache.jpg)
 
-![Component Diagram - microservices, Redis centralized cache](Component%20Diagram%20-%20microservices,%20Redis%20centralized%20cache.jpg)
-
-The current deployable system is a Spring Boot modular monolith with a React SPA,
-PostgreSQL, Caffeine-backed caches, RS256 authentication, and manifests for a
-single-node k3s deployment. The diagrams above describe alternative future
-microservice/cache topologies; they are roadmap material, not the current runtime.
+The current deployable system is a Spring Boot modular Core and a separate Payment Service behind a
+Spring Cloud API Gateway, with a React SPA, PostgreSQL, Redis, RS256 authentication,
+bounded in-memory Gateway rate-limit state, and manifests for a single-node k3s deployment. The
+diagram is the target architecture; the Trip Search → Caffeine → Debezium/Kafka and distributed
+reservation-timeout vertical slices are executable in Compose and k3s. The Payment vertical slice
+is also connected end to end through the Gateway, mock provider, CDC settlement, and refund outbox.
 
 Already implemented:
 
-- **Caffeine caching:** In-process caches support frequently read reference data and
-  are reloaded by the backend scheduler.
-- **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the backend,
-  PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
+- **Replica-safe account revocation:** Every backend process reconstructs a local Caffeine
+  account-state projection from PostgreSQL plus the retained Debezium stream. Healthy JWT requests
+  avoid a DB query; startup, stale heartbeat, malformed events, or cache eviction switch back to
+  PostgreSQL.
+- **Bounded edge state:** The single-replica Gateway stores only rate-limit windows in a bounded
+  Caffeine cache; it does not keep authorization state at the edge.
+- **Local Trip Search cache with broadcast invalidation:** Every backend pod owns a bounded
+  Caffeine cache. Debezium publishes changes from search-related PostgreSQL tables to one Kafka
+  topic, and a unique consumer group per pod makes every replica invalidate its local copy.
+- **Distributed reservation timeout:** Creating a reservation persists it and schedules an
+  absolute ten-minute deadline in Redis after the PostgreSQL transaction commits. Redis Pub/Sub
+  wakes every backend pod, while one atomic Lua lease plus a PostgreSQL row lock makes the
+  effective `PENDING` → `TIMED_OUT` transition single-owner and idempotent. Startup and periodic
+  reconciliation restore missing deadlines from PostgreSQL after Redis loss or a
+  scheduler-disabled deployment.
+- **Reservation closure payment reconciliation:** Debezium routes reservation lifecycle changes
+  to a dedicated Kafka topic. One Payment Service replica reconciles a `TIMED_OUT` or `CANCELLED`
+  reservation with its local payment and provider session. A separate delayed retry topic covers
+  payment/session creation racing the closure without blocking later reservation events. An
+  unfinished attached session is cancelled or marked failed; a provider success is persisted as
+  `COMPLETED` and enters the existing payment CDC and refund-outbox lane, so closure handling does
+  not introduce a second refund owner.
+- **Lightweight Kubernetes orchestration:** Hardened k3s manifests cover the API Gateway,
+  backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
+- **Routed two-phase Payment Service:** The isolated Payment Service remains an internal ClusterIP,
+  but the Gateway routes authenticated `/api/payments/**` requests to it before the broad Core
+  route. It uses its own Flyway-managed schema and a deterministic mock provider. Confirmation
+  records a terminal result from an existing provider session before consulting the current
+  reservation state, so a late successful charge still enters the CDC compensation flow.
+- **Asynchronous payment completion:** Debezium routes completed Payment Service rows to a
+  dedicated Kafka topic. One shared backend consumer group validates the fat event under a
+  reservation row lock and atomically persists an immutable receipt keyed by the Payment Service
+  payment ID. Exact Kafka replays return the stored outcome, while separate late, duplicate-charge,
+  or mismatched payments remain fail-closed with a durable refund-required result.
+- **Transactional reverse refund lane:** A new refund-required settlement decision writes its
+  immutable receipt and refund command in one Core transaction. Cancelling a reservation with a
+  confirmed Payment Service receipt writes the same durable command before the cancellation can
+  commit. Debezium routes the outbox row to a compacted Kafka topic, and one Payment Service replica
+  executes the provider refund with payment-ID idempotency. Late completion after cancellation,
+  expiration, or account revocation follows the same path. The legacy synchronous Core payment
+  endpoint has been removed after the staged client cutover. Bulk trip-cancellation serialization
+  and poison-command operator tooling remain explicit teaching-project limitations.
+- **Backend autoscaling demonstration:** A CPU-based Kubernetes HPA scales the modular backend
+  from one to three replicas. A self-checking Trip Search workload sustains cache-miss traffic long
+  enough to trigger scaling, then verifies that the single Gateway rejects requests above its
+  5,000-request client quota.
 - **Asymmetric authentication:** RS256 signing and verification use externally
   mounted PEM files.
+- **API Gateway edge:** Traefik routes public API traffic through trace propagation,
+  CORS handling, per-client rate limiting, and public-key JWT validation before the internal
+  backend.
+- **Correlated application logs:** Gateway and backend emit one structured access event per API
+  response and share the Gateway-generated `X-Trace-Id`. Container deployments use Spring Boot's
+  built-in ECS JSON format without an additional logging dependency.
 
 Roadmap:
 
 - **Indirect connections:** Multi-trip bookings with transfers in a single ticket, utilizing a graph algorithm for optimal path selection.
 - **Driver interface and state machine:** A dedicated driver interface backed by a finite state machine (FSM) to manage the trip execution flow.
 - **Admin interface:** An administrative dashboard with sophisticated business logic for managing routes, schedules, buses, and driver allocations.
-- **Microservice decomposition:** Extracting payment and notification features into separate microservices to isolate external dependencies (such as payment gateway and SMTP server). The payment service will feature a dedicated database schema. Inter-service communication will be handled asynchronously using assigned Kafka topics to implement an event-driven design.
+- **Microservice decomposition:** Complete the notification-service extraction and replace the
+  deterministic Payment Service provider adapter with a real sandbox integration. The existing
+  payment boundary, isolated schema, Kafka CDC settlement, and refund outbox remain the reference
+  pattern.
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
-- **Caching & CDC chain:** Benchmark the current Caffeine approach against a centralized Redis cache and evaluate Debezium/Kafka invalidation for future independently deployed services.
+- **Authorization hardening:** Move the teaching blacklist projection to a durable compacted state model if account identifiers ever become reusable or JWT lifetime exceeds CDC retention.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
-- **Distributed logging & observability:** Integrating a centralized logging pipeline using Fluent Bit (log shipping), Elasticsearch (log database), and Kibana UI (visualization), along with implementing structured console log outputs in controllers and services.
-- **Custom API Gateway:** Developing a lightweight, custom API Gateway deployed outside the k3s cluster to handle edge public-key JWT validation (this procedure will remain included in every microservice though) and inject a unique `Trace ID` into each request header for end-to-end tracing through the system components.
+- **Centralized logging & observability:** Shipping the existing ECS application logs through
+  Fluent Bit to Elasticsearch and exposing a small Kibana dashboard for trace lookup, rate-limit
+  responses, and CDC/cache events.
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.
 
 ---

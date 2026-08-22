@@ -9,11 +9,14 @@ import cz.cvut.ear.bus2holiday.exception.ForbiddenException;
 import cz.cvut.ear.bus2holiday.exception.ReservationNotFoundException;
 import cz.cvut.ear.bus2holiday.exception.SeatUnavailableException;
 import cz.cvut.ear.bus2holiday.model.*;
+import cz.cvut.ear.bus2holiday.model.enums.CancelReason;
 import cz.cvut.ear.bus2holiday.model.enums.PaymentStatus;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
+import cz.cvut.ear.bus2holiday.reservation.timeout.ReservationTimeoutRequestedEvent;
 
 import jakarta.persistence.EntityNotFoundException;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +40,8 @@ public class ReservationService {
     private final UserRepository userRepo;
     private final RouteStopRepository routeStopRepo;
     private final PaymentRepository paymentRepo;
+    private final PaymentRefundCommandService refundCommandService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ReservationService(
             ReservationRepository reservationRepo,
@@ -44,13 +49,17 @@ public class ReservationService {
             TripRepository tripRepo,
             UserRepository userRepo,
             RouteStopRepository routeStopRepo,
-            PaymentRepository paymentRepo) {
+            PaymentRepository paymentRepo,
+            PaymentRefundCommandService refundCommandService,
+            ApplicationEventPublisher eventPublisher) {
         this.reservationRepo = reservationRepo;
         this.passengerRepo = passengerRepo;
         this.tripRepo = tripRepo;
         this.userRepo = userRepo;
         this.routeStopRepo = routeStopRepo;
         this.paymentRepo = paymentRepo;
+        this.refundCommandService = refundCommandService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -176,7 +185,16 @@ public class ReservationService {
         reservation.setTotalAmount(totalAmount);
         reservation.setPassengers(passengers);
 
-        return reservationRepo.save(reservation);
+        Reservation saved = reservationRepo.saveAndFlush(reservation);
+        if (saved.getCreatedAt() == null) {
+            throw new IllegalStateException("Reservation creation timestamp was not generated");
+        }
+
+        eventPublisher.publishEvent(
+                new ReservationTimeoutRequestedEvent(
+                        saved.getId(),
+                        saved.getCreatedAt().plus(ReservationPaymentPolicy.PAYMENT_WINDOW)));
+        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -201,6 +219,7 @@ public class ReservationService {
         }
 
         if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+            refundCommandService.enqueueAfterCancellation(reservationId);
             return;
         }
 
@@ -223,7 +242,9 @@ public class ReservationService {
 
         cancelOrRefundPayments(reservationId);
         reservation.setStatus(ReservationStatus.CANCELLED);
+        reservation.setCancelReason(CancelReason.USER_INITIATED);
         reservationRepo.save(reservation);
+        refundCommandService.enqueueAfterCancellation(reservationId);
     }
 
     private void validateTravelSegment(
@@ -288,8 +309,7 @@ public class ReservationService {
                 payment.setStatus(PaymentStatus.REFUNDED);
                 payment.setGatewayResponse("{\"status\":\"refunded\",\"mock\":true}");
                 changed = true;
-            } else if (payment.getStatus() == PaymentStatus.PENDING
-                    || payment.getStatus() == PaymentStatus.PROCESSING) {
+            } else if (payment.getStatus() == PaymentStatus.PENDING) {
                 payment.setStatus(PaymentStatus.CANCELLED);
                 payment.setGatewayResponse("{\"status\":\"cancelled\",\"mock\":true}");
                 changed = true;

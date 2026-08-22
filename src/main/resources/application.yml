@@ -21,10 +21,71 @@ spring:
       mode: never
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+    listener:
+      type: batch
+      ack-mode: batch
+      missing-topics-fatal: false
 
 server:
   port: ${PORT:8081}
   shutdown: graceful
+
+app:
+  reservation-timeout:
+    enabled: ${RESERVATION_TIMEOUT_ENABLED:false}
+    scheduled-queue-key: ${RESERVATION_TIMEOUT_SCHEDULED_QUEUE:omnibus:reservation-timeouts:scheduled}
+    processing-queue-key: ${RESERVATION_TIMEOUT_PROCESSING_QUEUE:omnibus:reservation-timeouts:processing}
+    wakeup-topic: ${RESERVATION_TIMEOUT_WAKEUP_TOPIC:omnibus:reservation-timeouts:wakeup}
+    processing-lease: ${RESERVATION_TIMEOUT_PROCESSING_LEASE:30s}
+    retry-delay: ${RESERVATION_TIMEOUT_RETRY_DELAY:30s}
+    recovery-interval: ${RESERVATION_TIMEOUT_RECOVERY_INTERVAL:30s}
+    reconciliation-interval: ${RESERVATION_TIMEOUT_RECONCILIATION_INTERVAL:60s}
+    redis:
+      address: ${RESERVATION_TIMEOUT_REDIS_ADDRESS:redis://localhost:6379}
+      password: ${RESERVATION_TIMEOUT_REDIS_PASSWORD:}
+  cache:
+    trip-search:
+      enabled: ${TRIP_SEARCH_CACHE_ENABLED:true}
+      maximum-size: ${TRIP_SEARCH_CACHE_MAXIMUM_SIZE:512}
+      ttl: ${TRIP_SEARCH_CACHE_TTL:30s}
+  cdc:
+    enabled: ${CDC_ENABLED:false}
+    topic: ${CDC_TOPIC:omnibus.cache-invalidation}
+    reservations-topic: ${RESERVATIONS_CDC_TOPIC:omnibus.reservations}
+    heartbeat-topic: ${CDC_HEARTBEAT_TOPIC:__debezium-heartbeat.omnibus-cdc}
+    instance-id: ${CDC_INSTANCE_ID:${HOSTNAME:local}}
+    # A startup UUID also covers a container restart inside the same Kubernetes pod: every
+    # fresh in-memory cache gets a fresh group and replays the retained invalidation stream.
+    consumer-group-id: ${CDC_CONSUMER_GROUP_ID:omnibus-backend-${app.cdc.instance-id}-${random.uuid}}
+  payments:
+    cdc:
+      enabled: ${PAYMENT_CDC_ENABLED:false}
+      topic: ${PAYMENT_CDC_TOPIC:omnibus.payments}
+      # This group is intentionally stable: payment events compete across backend replicas,
+      # unlike the per-pod broadcast groups used for local cache invalidation.
+      consumer-group-id: ${PAYMENT_CDC_CONSUMER_GROUP_ID:omnibus-booking-payment-confirmation-v1}
+  auth:
+    revocation:
+      maximum-size: ${REVOCATION_CACHE_MAXIMUM_SIZE:100000}
+      entry-ttl: ${REVOCATION_CACHE_ENTRY_TTL:48h}
+      reconcile-interval: ${REVOCATION_RECONCILE_INTERVAL:12h}
+      cdc-freshness: ${REVOCATION_CDC_FRESHNESS:45s}
+  cors:
+    # Comma-separated origin patterns accepted by the CORS filters. Spring rejects any request
+    # carrying an unlisted Origin with 403 — including same-origin POSTs, which browsers always
+    # tag with Origin — so a deployment must list the host it is served from.
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:http://localhost:*,https://*.vercel.app}
+  internal-auth:
+    # Empty means fail closed: internal endpoints remain unavailable until a service
+    # credential is explicitly provisioned for both Core and Payment Service.
+    token: ${INTERNAL_SYSTEM_TOKEN:}
 
 # Auth & Identity Module - asymmetric RS256 JWT signing. Both values are required resource
 # locations, normally file:/run/secrets/... in containers or file:/absolute/path for local work.
@@ -44,7 +105,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db
+          include: readinessState,db,paymentCdc,reservationTimeout
         liveness:
           include: livenessState
   health:

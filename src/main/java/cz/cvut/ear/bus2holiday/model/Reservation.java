@@ -1,5 +1,6 @@
 package cz.cvut.ear.bus2holiday.model;
 
+import cz.cvut.ear.bus2holiday.model.enums.CancelReason;
 import cz.cvut.ear.bus2holiday.model.enums.ReservationStatus;
 
 import jakarta.persistence.*;
@@ -18,6 +19,8 @@ import java.util.Set;
 @Table(name = "reservation")
 public class Reservation extends BaseEntity {
 
+    public static final String BASE_CURRENCY = "EUR";
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
@@ -32,10 +35,17 @@ public class Reservation extends BaseEntity {
     @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
     private BigDecimal totalAmount;
 
+    @Column(nullable = false, length = 3)
+    private String currency = BASE_CURRENCY;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private ReservationStatus status = ReservationStatus.PENDING;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_reason", nullable = true)
+    private CancelReason cancelReason;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "origin_route_stop_id", nullable = false)
@@ -56,8 +66,7 @@ public class Reservation extends BaseEntity {
     @OneToMany(mappedBy = "reservation", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<ReservationPassenger> passengers = new HashSet<>();
 
-    @OneToMany(mappedBy = "reservation")
-    private Set<Payment> payments = new HashSet<>();
+
 
     public User getUser() {
         return user;
@@ -139,11 +148,19 @@ public class Reservation extends BaseEntity {
         this.passengers = passengers;
     }
 
-    public Set<Payment> getPayments() {
-        return payments;
+    public CancelReason getCancelReason() {
+        return cancelReason;
     }
 
-    public void setPayments(Set<Payment> payments) {
-        this.payments = payments;
+    public void setCancelReason(CancelReason cancelReason) {
+        this.cancelReason = cancelReason;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public void setCurrency(String currency) {
+        this.currency = currency;
     }
 }
