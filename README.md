@@ -29,8 +29,9 @@ A demo user is available for testing:
 13. [Layered Architecture of Backend Core](#layered-architecture-of-backend-core)
 14. [Current Architecture and Roadmap](#current-architecture-and-roadmap)
 15. [Operations](#operations)
-16. [Screenshots](#screenshots)
-17. [Authors](#authors)
+16. [Versioning and Releases](#versioning-and-releases)
+17. [Screenshots](#screenshots)
+18. [Authors](#authors)
 
 ---
 
@@ -524,6 +525,19 @@ Roadmap:
 Environment variables, key generation, Compose, GitLab CI/CD, k3s health checks,
 backup, rollback, and key rotation are documented in
 [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+The demonstration host on Oracle Cloud — instance shape, the two firewall layers that traffic has
+to pass, the deployment-specific configuration, and the update procedure — is documented
+separately in [docs/DEPLOYMENT-ORACLE.md](docs/DEPLOYMENT-ORACLE.md).
+
+## Versioning and Releases
+
+The repository is versioned as a whole under [Semantic Versioning](https://semver.org/): the three
+Maven modules and the frontend package share one number, so a tag identifies a state of the entire
+system. Every release is an annotated `vMAJOR.MINOR.PATCH` tag cut from `main`, and the CI
+`release` job publishes it to the project's Releases page.
+
+Release history and the versioning policy are in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

@@ -3,6 +3,7 @@ stages:
   - build
   - docker
   - deploy
+  - release
 
 workflow:
   auto_cancel:
@@ -324,3 +325,29 @@ deploy-k3s:
     - k3d-local
   only:
     - main
+
+# A Git tag alone does not populate the project's Releases page — GitLab creates a Release only
+# when release-cli is invoked. `needs: []` starts this job immediately: the tag points at a commit
+# the pipeline already tested on its branch, so publishing must not wait on a repeat run.
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  interruptible: false
+  needs: []
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+  script:
+    - |
+      set -eu
+      awk -v ver="${CI_COMMIT_TAG#v}" '
+        $0 ~ "^## \[" ver "\]" { collecting = 1; next }
+        collecting && /^## \[/ { exit }
+        collecting { print }
+      ' CHANGELOG.md >release-notes.md
+      if [ ! -s release-notes.md ]; then
+        printf '%s\n' "No CHANGELOG entry for ${CI_COMMIT_TAG}; see CHANGELOG.md." >release-notes.md
+      fi
+  release:
+    tag_name: '$CI_COMMIT_TAG'
+    name: 'Omnibus $CI_COMMIT_TAG'
+    description: release-notes.md
