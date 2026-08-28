@@ -17,8 +17,9 @@ tag identifies a state of the entire system rather than of a single deployable.
   clients working.
 - **PATCH** — bug fix or configuration change with no contract impact.
 
-Releases are cut from `main`. Every version is an annotated Git tag named `vMAJOR.MINOR.PATCH`;
-the CI `release` job turns each tag into a GitLab Release.
+Every version is an annotated Git tag named `vMAJOR.MINOR.PATCH`, applied to the integration commit
+on `dev` that closes the release, and promoted to `main` by the usual merge. The CI `release` job
+turns each tag into a GitLab Release.
 
 Tags `v0.1.0` through `v0.4.0` were applied retrospectively to the merge commits that closed each
 development phase, so the module `pom.xml` files at those commits still read `0.0.1-SNAPSHOT`.
