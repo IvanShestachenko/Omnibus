@@ -36,6 +36,8 @@ services:
       RESERVATION_TIMEOUT_REDIS_ADDRESS: redis://redis:6379
       TRIP_SEARCH_CACHE_ENABLED: "true"
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       CONSOLE_LOG_STRUCTURED_FORMAT: ecs
     volumes:
       - jwt_keys:/run/secrets/jwt:ro
@@ -183,6 +185,99 @@ services:
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 15s
+
+  # Log aggregation, opt-in via COMPOSE_PROFILES=observability (combine with others:
+  # COMPOSE_PROFILES=prod,observability). Kept out of the default stack because Elasticsearch
+  # alone costs about a gigabyte of RAM, which the application stack does not need to run.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    profiles: ["observability"]
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      # Security is disabled deliberately: this node is never published off loopback and holds
+      # only application logs. Do not copy this setting to a reachable deployment.
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:${ELASTICSEARCH_PORT:-9200}:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl --fail --silent http://127.0.0.1:9200/_cluster/health >/dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.3
+    profiles: ["observability"]
+    restart: unless-stopped
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports:
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.15.3
+    profiles: ["observability"]
+    restart: unless-stopped
+    user: root
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    volumes:
+      - ./deploy/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - filebeat_data:/usr/share/filebeat/data
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+
+  # Imports the data view and dashboard so Kibana is usable on first open instead of needing
+  # them recreated by hand after every fresh volume.
+  kibana-init:
+    image: curlimages/curl:8.12.1
+    profiles: ["observability"]
+    restart: "no"
+    depends_on:
+      kibana:
+        condition: service_started
+    volumes:
+      - ./deploy/kibana/omnibus-dashboard.ndjson:/config/omnibus-dashboard.ndjson:ro
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        attempt=0
+        until curl --fail --silent http://kibana:5601/api/status >/dev/null; do
+          attempt=$$((attempt + 1))
+          [ "$$attempt" -lt 120 ] || { echo "Kibana did not become available" >&2; exit 1; }
+          sleep 5
+        done
+        # overwrite=true keeps this idempotent: re-running replaces the objects rather than
+        # failing on a conflict, so an edited dashboard can be redeployed the same way.
+        curl --fail --silent --show-error           --request POST           --header 'kbn-xsrf: true'           --form file=@/config/omnibus-dashboard.ndjson           'http://kibana:5601/api/saved_objects/_import?overwrite=true'
+        echo
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
 
   key-init:
     image: alpine:3.21
@@ -504,3 +599,5 @@ volumes:
   jwt_keys:
   jwt_public_key:
   frontend_node_modules:
+  elasticsearch_data:
+  filebeat_data:
