@@ -1,0 +1,52 @@
+# Ships container stdout to Elasticsearch.
+#
+# The Java services already log Elastic Common Schema JSON (CONSOLE_LOG_STRUCTURED_FORMAT=ecs),
+# so the work here is decoding that JSON back into real fields rather than reshaping it: the
+# documents that reach Elasticsearch keep the same field names the application emitted
+# (event.action, http.response.status_code, trace.id, ...).
+
+filebeat.autodiscover:
+  providers:
+    - type: docker
+      # Only this project's containers; the collector must not index its own output.
+      templates:
+        - condition:
+            or:
+              - contains:
+                  docker.container.image: omni-app
+              - contains:
+                  docker.container.image: omni-gateway
+              - contains:
+                  docker.container.image: omni-payment-service
+          config:
+            - type: container
+              paths:
+                - /var/lib/docker/containers/${data.docker.container.id}/*.log
+
+processors:
+  # Lines that are not JSON (JVM startup banners, stack traces) are left as plain messages
+  # instead of being dropped, so a crash before the logging framework starts is still visible.
+  - decode_json_fields:
+      fields: ["message"]
+      target: ""
+      overwrite_keys: true
+      add_error_key: false
+      max_depth: 4
+  - add_docker_metadata: ~
+  - drop_fields:
+      fields: ["agent.ephemeral_id", "ecs.version", "input.type"]
+      ignore_missing: true
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  index: "omnibus-logs-%{+yyyy.MM.dd}"
+
+setup.template.name: "omnibus-logs"
+setup.template.pattern: "omnibus-logs-*"
+setup.ilm.enabled: false
+
+# Kibana is reachable, so `filebeat setup` can install the index pattern when needed.
+setup.kibana:
+  host: "http://kibana:5601"
+
+logging.level: warning
