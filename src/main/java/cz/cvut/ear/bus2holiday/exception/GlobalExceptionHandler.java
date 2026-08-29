@@ -3,18 +3,23 @@ package cz.cvut.ear.bus2holiday.exception;
 import jakarta.persistence.EntityNotFoundException;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -153,6 +158,33 @@ public class GlobalExceptionHandler {
         LOG.error("HttpMessageNotReadableException caught: ", ex);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new ApiError("Bad request", "Malformed JSON request body"));
+    }
+
+    // An unmatched path falls through to the static resource handler, which throws
+    // NoResourceFoundException. Without this mapping the catch-all below answers every unknown URL
+    // with 500 and logs a full stack trace at ERROR, when the accurate answer is a quiet 404.
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleNoResourceFound(NoResourceFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiError("Not found", "No endpoint matches this request"));
+    }
+
+    // Same reason: a known path reached with an unsupported verb is a 405, not a server fault.
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException ex) {
+        HttpHeaders headers = new HttpHeaders();
+        Set<HttpMethod> supported = ex.getSupportedHttpMethods();
+        if (supported != null && !supported.isEmpty()) {
+            // RFC 9110 requires Allow on a 405 response.
+            headers.setAllow(supported);
+        }
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .headers(headers)
+                .body(
+                        new ApiError(
+                                "Method not allowed",
+                                ex.getMethod() + " is not supported for this endpoint"));
     }
 
     @ExceptionHandler(Exception.class)
