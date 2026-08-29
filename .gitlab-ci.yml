@@ -324,3 +324,9 @@ deploy-k3s:
     - k3d-local
   only:
     - main
+  # The k3d cluster and its runner live on a developer laptop, so this job has no runner most of
+  # the time and sat in `pending` until the pipeline was marked failed — reporting an outage of the
+  # runner as a failure of the commit. Manual keeps the job available to start by hand once the
+  # cluster is up, without every merge to main waiting on hardware that is usually off.
+  when: manual
+  allow_failure: true
