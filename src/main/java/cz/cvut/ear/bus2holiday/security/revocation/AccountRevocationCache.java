@@ -16,7 +16,26 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-/** Per-process projection of every account state needed to authorize a still-valid JWT. */
+/**
+ * Per-process projection of every account state needed to authorize a still-valid JWT.
+ *
+ * <p>Tokens are self-contained and live for twelve hours, so banning an account cannot take effect
+ * by refusing to issue a new token — the one already in the user's browser stays cryptographically
+ * valid. Something must therefore be consulted on each request. A database read per request would
+ * put a query in front of every authenticated call, which is what this cache exists to avoid.
+ *
+ * <p>It is kept current by change-data capture rather than by expiry: a ban committed by any
+ * replica reaches every other replica's cache as a CDC event, so the window between the ban and its
+ * effect is a broadcast rather than a TTL. {@link #reconcileFrom} periodically rebuilds the
+ * projection from a snapshot as a backstop against a missed event, using the WAL position to avoid
+ * a snapshot overwriting a newer event that arrived while it was being loaded.
+ *
+ * <p>Bounded and TTL-limited, so a large user base cannot grow it without limit; an entry that is
+ * absent simply means the next request pays for a lookup, not that access is denied.
+ *
+ * <p>Mutation is synchronized because CDC batches and periodic reconciliation both write, and the
+ * WAL-boundary check would otherwise race with itself.
+ */
 @Component
 public class AccountRevocationCache {
 

@@ -35,6 +35,19 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
+/**
+ * Trips: administrative CRUD and the passenger-facing search.
+ *
+ * <p>This class spans two concerns that a passenger and an administrator see very differently —
+ * searching for a departure, and maintaining the schedule. They live together because both operate
+ * on the {@code Trip} entity; the target structure in
+ * {@code spec/markdown_design/domain_package_restructuring_design.md} separates them into a Trip
+ * Search and a Fleet Management module, which is also why the search entry point is deliberately
+ * self-contained.
+ *
+ * <p>Read-only by default: only the mutating methods open a write transaction, so a search cannot
+ * accidentally flush a modified entity.
+ */
 @Transactional(readOnly = true)
 public class TripService {
 
@@ -154,6 +167,25 @@ public class TripService {
         return totalSeats - maxBooked;
     }
 
+    /**
+     * Finds departures for a segment, with seat availability already resolved.
+     *
+     * <p>The result window is not simply "the requested day". Searching today excludes departures
+     * that have already left, which on a late evening can leave a passenger with an empty page for
+     * a route that runs frequently. So when the requested day yields two options or fewer, the
+     * following day is included in full; otherwise it is included only up to the same clock time,
+     * which keeps a busy route from burying today's departures under tomorrow's.
+     *
+     * <p>Occupied seats are fetched once for all candidate trips and grouped in memory rather than
+     * queried per trip, because a search over a popular corridor otherwise degenerates into one
+     * query per departure.
+     *
+     * <p>"Today" is resolved in {@code Europe/Prague} while the comparisons run in UTC: the
+     * business day belongs to the operator's timezone, but instants must not.
+     *
+     * @param passengers required seats, defaulting to 1; must be between 1 and 20
+     * @throws IllegalArgumentException if the passenger count is outside that range
+     */
     public List<TripResponse> searchTripsNew(
             String fromCity,
             Long fromTerminalId,

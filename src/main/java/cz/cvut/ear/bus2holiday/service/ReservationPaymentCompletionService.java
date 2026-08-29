@@ -17,6 +17,30 @@ import java.util.EnumSet;
 import java.util.Set;
 
 @Service
+/**
+ * Applies a completed payment, reported by the Payment Service over CDC, to its reservation.
+ *
+ * <p>Money has already moved by the time this runs, so refusing an event is not an option: every
+ * outcome must be either a confirmed reservation or a refund. A payment that arrives for a
+ * reservation that no longer exists, belongs to someone else, or has already been cancelled is
+ * therefore recorded as {@code REFUND_REQUIRED} rather than discarded, and the refund is enqueued
+ * for the Payment Service to execute.
+ *
+ * <h2>Exactly-once over an at-least-once transport</h2>
+ *
+ * Kafka redelivers, and a consumer restart replays from the last committed offset, so the same
+ * payment will be seen more than once. A {@link cz.cvut.ear.bus2holiday.model.PaymentCompletionReceipt}
+ * keyed by payment ID makes the effect idempotent: a second delivery returns the recorded outcome
+ * instead of confirming twice. The receipt also detects a genuine conflict — the same payment ID
+ * arriving with different details is a data-integrity fault and fails loudly rather than being
+ * silently accepted.
+ *
+ * <p>The reservation is loaded {@code FOR UPDATE}, so a concurrent cancellation cannot interleave
+ * between the status check and the confirmation.
+ *
+ * <p>Patterns: the consumer side of the <b>Transactional Outbox</b> the Payment Service writes to,
+ * and the receipt is the idempotency record that makes it safe.
+ */
 public class ReservationPaymentCompletionService {
 
     private static final Set<TripStatus> CONFIRMABLE_TRIP_STATUSES =

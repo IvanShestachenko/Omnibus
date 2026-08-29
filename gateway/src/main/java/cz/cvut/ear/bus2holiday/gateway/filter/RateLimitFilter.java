@@ -25,6 +25,40 @@ import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
 @Component
+/**
+ * Per-client request throttling at the edge.
+ *
+ * <p>Placed on the Gateway rather than in Core so that abusive traffic is rejected before it can
+ * consume a database connection or a Core worker thread — the resources actually worth protecting
+ * are behind this point.
+ *
+ * <h2>Determining the client</h2>
+ *
+ * The client is identified by IP, and how that IP is read depends on deployment. Behind a reverse
+ * proxy the socket address is the proxy's, so every request would land in one bucket and a single
+ * caller could exhaust the limit for everyone. Read directly from an untrusted network, however,
+ * {@code X-Forwarded-For} is caller-supplied and trusting it would let anyone bypass the limit by
+ * forging a header.
+ *
+ * <p>Neither default is safe everywhere, so the number of trusted proxy hops is configuration:
+ * {@code trusted-proxy-hops = 0} uses the socket address, and a positive value takes the
+ * corresponding entry from {@code X-Forwarded-For}. The value must match the real topology — behind
+ * the Caddy reverse proxy it is 1.
+ *
+ * <p>Only {@code /api} traffic is counted; CORS preflight requests are exempt, because a browser
+ * issues them on the application's behalf and rejecting one would fail the real request that
+ * follows without the client having sent anything abusive.
+ *
+ * <p>Responses always carry {@code X-RateLimit-*} headers, and a rejection adds
+ * {@code Retry-After}, so a client can back off deliberately instead of guessing.
+ *
+ * <p>Counting is delegated to {@link ClientRateLimiter} — a <b>Strategy</b>, so the accounting can
+ * change without touching request handling. The shipped
+ * {@link cz.cvut.ear.bus2holiday.gateway.ratelimit.InMemoryFixedWindowRateLimiter} keeps fixed
+ * windows in a bounded Caffeine cache, which makes the limit per-instance. That is accurate enough
+ * as protection while keeping the decision local: a shared counter in Redis would put a network
+ * round trip, and another way to fail, in front of every request.
+ */
 public final class RateLimitFilter implements WebFilter, Ordered {
 
     public static final String LIMIT_HEADER = "X-RateLimit-Limit";
