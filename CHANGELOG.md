@@ -28,6 +28,23 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.9.1] — 2026-08-29
+
+Release process and repository hygiene. No runtime behaviour changes.
+
+### Added
+- `CHANGELOG.md`, a documented versioning policy, and a CI `release` job that turns each tag into
+  a GitLab Release — a tag alone does not populate the Releases page.
+- `.mailmap`, collapsing eight author identities onto the two people who wrote the project so
+  `git shortlog` and GitLab's contributor graph attribute work correctly.
+- `docs/DEPLOYMENT-ORACLE.md` describing the demonstration host, including the two firewall layers
+  traffic has to pass.
+
+### Fixed
+- The k3s deployment job is manual. Its runner lives on a developer laptop, so with that machine
+  off the job sat in `pending` until the pipeline was marked failed, reporting a runner outage as
+  a failure of the commit.
+
 ## [0.9.0] — 2026-08-22
 
 Release candidate for the semester submission. The Payment Service moves onto the public path and
