@@ -1,0 +1,171 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## Versioning policy
+
+`MAJOR.MINOR.PATCH`, applied to the repository as a whole. The three Maven modules
+(`bus2holiday`, `api-gateway`, `payment-service`) and the frontend package share one version, so a
+tag identifies a state of the entire system rather than of a single deployable.
+
+- **MAJOR** — incompatible change to a public HTTP contract or to the database schema that cannot
+  be rolled back by a Flyway `undo`.
+- **MINOR** — new capability, new service, or an internal architectural change that keeps existing
+  clients working.
+- **PATCH** — bug fix or configuration change with no contract impact.
+
+Every version is an annotated Git tag named `vMAJOR.MINOR.PATCH`, applied to the integration commit
+on `dev` that closes the release, and promoted to `main` by the usual merge. The CI `release` job
+turns each tag into a GitLab Release.
+
+Everything below `v0.9.0` was tagged retrospectively, when the release process was introduced: the
+tags mark the commits that actually closed each phase, but they were created in one pass rather
+than at the time. The module `pom.xml` files at those commits therefore still read
+`0.0.1-SNAPSHOT`; versions are carried in the build descriptors from `v0.9.0` onward.
+
+---
+
+## [0.9.0] — 2026-08-22
+
+Release candidate for the semester submission. The Payment Service moves onto the public path and
+the system gains a production deployment.
+
+### Added
+- Production frontend image: Vite builds the client, Caddy serves it and reverse-proxies `/api`
+  to the Gateway, so browser traffic uses a single origin.
+- Compose profiles `dev` (Vite hot reload) and `prod` (built client behind Caddy).
+- Deployment to Oracle Cloud Infrastructure — see [docs/DEPLOYMENT-ORACLE.md](docs/DEPLOYMENT-ORACLE.md).
+
+### Changed
+- The Gateway routes `/api/payments` and `/api/payments/**` to the Payment Service ahead of the
+  catch-all Core route, ending the service's dark-deployment phase.
+- The frontend uses the two-phase payment flow (initiate, then confirm) against the Payment
+  Service instead of the Core Backend.
+- CORS origin patterns are read from `CORS_ALLOWED_ORIGINS` instead of being hardcoded in three
+  classes. Spring rejects an unlisted `Origin` with 403 even for same-origin requests, so a
+  deployment host has to be listed explicitly.
+- `GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS` makes the rate limiter attribute requests to the real
+  client when the Gateway runs behind a reverse proxy.
+
+### Removed
+- The legacy `POST /api/reservations/{id}/pay` endpoint and the Core `PaymentService` it used.
+
+## [0.4.0] — 2026-08-18
+
+Distributed reliability: the system stops depending on any single process staying alive.
+
+### Added
+- Payment completion propagated over Debezium CDC, so a confirmed payment settles its reservation
+  asynchronously.
+- Settlement receipts and transactional refund commands.
+- Redis-backed reservation timeout scheduler with lease-based recovery.
+- Reconciliation for both confirmed and cancelled reservations.
+
+## [0.3.0] — 2026-08-13
+
+Extraction of the first microservice, alongside the written system specification.
+
+### Added
+- Payment Service: own module, own database schema, own persistence model, mock payment gateway.
+- Dark deployment — the service runs and consumes events without serving public traffic.
+- System specification, module requirement documents, sequence and component diagrams.
+
+## [0.2.6] — 2026-07-31
+
+Hardening series closing the gaps found once the system ran in production.
+
+### Changed
+- Search capacity limits and query performance, account controls, reservation lifecycle,
+  database alignment, frontend dependency audit, and frontend session handling.
+
+## [0.2.5] — 2026-07-26
+
+### Added
+- GitLab CI deploys to k3s: local runner, kubeconfig and database credentials as protected
+  variables, nip.io ingress, generated JWT keypair wired into the pipeline.
+
+## [0.2.4] — 2026-07-25
+
+### Added
+- Initial Kubernetes manifests, ahead of the Oracle Cloud VM.
+
+## [0.2.3] — 2026-06-25
+
+### Added
+- Vite client published to Vercel against the deployed backend — the first public surface.
+
+## [0.2.2] — 2026-06-10
+
+### Added
+- Client authentication: login and registration pages, React context for auth state and currency,
+  profile view with browser geolocation.
+
+## [0.2.1] — 2026-06-07
+
+### Added
+- Landing page: ParallaxBanner, modular SearchPanel with a local autocomplete cache, statistics
+  and fleet sections.
+
+## [0.2.0] — 2026-04-20
+
+### Added
+- React single-page client running against the live backend with no mock data: search, booking,
+  reservation management, and profile pages.
+
+## [0.1.1] — 2026-03-20
+
+### Added
+- React client introduced alongside the backend; CORS folded into the security filter chain.
+
+## [0.1.0] — 2026-03-19
+
+### Added
+- Core booking monolith: JWT authentication and role model, terminals, routes, buses, trips,
+  segment-based trip search, reservations, and passenger manifests.
+- PostgreSQL schema owned by Flyway migrations.
+
+## [0.0.8] — 2026-03-19
+
+Last release still carrying monolith-era shortcuts.
+
+### Fixed
+- Removed the DebugController and the hardcoded JWT secret; added validation on the auth endpoints.
+
+## [0.0.7] — 2026-01-20
+
+### Added
+- Trip service and controller, completing the monolith's core domain.
+
+## [0.0.6] — 2026-01-05
+
+### Added
+- Bus, driver, user, and route CRUD with integration tests and unified error handling.
+
+## [0.0.5] — 2026-01-05
+
+### Added
+- In-monolith payment simulation, superseded in `0.3.0` by the extracted Payment Service.
+
+## [0.0.4] — 2026-01-04
+
+### Added
+- Secured reservation API: DTOs, refined service logic, integration tests.
+
+## [0.0.3] — 2025-12-29
+
+### Added
+- Stateless JWT filter chain, UserDetails model, login and register endpoints.
+
+## [0.0.2] — 2025-11-10
+
+### Added
+- First domain: JPA entities, Flyway migrations, DAO interfaces, and the seat-availability logic
+  of ReservationService under passing tests.
+
+## [0.0.1] — 2025-09-29
+
+### Added
+- Spring Boot skeleton, repository layout, pre-commit hooks.
