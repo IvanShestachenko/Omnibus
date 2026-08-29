@@ -28,6 +28,24 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.0] — 2026-08-29
+
+### Added
+- Opt-in log aggregation: Elasticsearch, Kibana, and a Filebeat collector. The services already
+  emit Elastic Common Schema JSON, so collection preserves the application's own fields and a
+  request can be followed across the Gateway, Core, and Payment Service by its `trace.id`.
+- The Kibana data view and a dashboard are imported on startup, so the stack is something you open
+  rather than something you configure.
+- Javadoc on the classes carrying architectural decisions — the leased timeout queue, two-phase
+  payment, ordered seat locking, CDC payment settlement, the revocation cache, and rate limiting —
+  each stating why it was built that way and naming the pattern it implements.
+- A README section documenting the ten design patterns present in the code, with locations, and
+  the base data an empty database needs.
+
+### Fixed
+- Dashboard panels aggregated on `.keyword` subfields that Filebeat's ECS template does not
+  create, so they rendered empty despite a successful import.
+
 ## [0.10.0] — 2026-08-29
 
 ### Added
