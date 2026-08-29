@@ -28,6 +28,21 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.10.0] — 2026-08-29
+
+### Added
+- A `HandlerInterceptor` that attributes each request to the controller method that served it.
+  The access-log filter runs before Spring MVC resolves a handler and can only report the raw URL,
+  so latency and error rates were not groupable per endpoint once a path contained identifiers.
+- An opt-in runner that creates the first SuperAdmin on an empty database. Every administrative
+  endpoint requires `ROLE_ADMIN` and public registration only ever produces a Passenger, so a
+  freshly migrated database had no route into the administrative surface.
+
+### Fixed
+- Unknown routes answer 404 and unsupported verbs 405 with an `Allow` header, instead of 500 with
+  a stack trace logged at ERROR. Spring reports both as exceptions, and both fell into the
+  handler's catch-all.
+
 ## [0.9.1] — 2026-08-29
 
 Release process and repository hygiene. No runtime behaviour changes.
