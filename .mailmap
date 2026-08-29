@@ -1,0 +1,18 @@
+# Canonical author identities.
+#
+# Both authors committed from several machines and accounts over the project's lifetime, which
+# splits `git shortlog`, GitLab's contributor graph, and blame across eight names for a team of
+# two. This file maps every alias onto one identity per person. It rewrites nothing — history and
+# commit hashes are untouched; only reporting is affected.
+#
+# Format: Canonical Name <canonical@email>  Alias Name <alias@email>
+
+Mykhailo Plokhin <plokhmyk@student.cvut.cz> Mykhailo Plokhin - GitLab <plokhmyk@student.cvut.cz>
+Mykhailo Plokhin <plokhmyk@student.cvut.cz> Mykhailo Plokhin <m.plokhin@make.com>
+Mykhailo Plokhin <plokhmyk@student.cvut.cz> TheRainHub <theraintv94@gmail.com>
+Mykhailo Plokhin <plokhmyk@student.cvut.cz> Е ЕTheRainHub <theraintv94@gmail.com>
+Mykhailo Plokhin <plokhmyk@student.cvut.cz> Michael Plex <50117235+TheRainHub@users.noreply.github.com>
+Mykhailo Plokhin <plokhmyk@student.cvut.cz> kinkly <50117235+TheRainHub@users.noreply.github.com>
+
+Ivan Shestachenko <shestiva@cvut.cz> shestiva <shestiva@cvut.cz>
+Ivan Shestachenko <shestiva@cvut.cz> Ivan Shestachenko <shestiva@fit.cvut.cz>
