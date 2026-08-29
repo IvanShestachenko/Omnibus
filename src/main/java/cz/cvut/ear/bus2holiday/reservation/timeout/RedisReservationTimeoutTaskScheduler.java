@@ -28,6 +28,41 @@ import java.util.concurrent.atomic.AtomicReference;
         prefix = "app.reservation-timeout",
         name = "enabled",
         havingValue = "true")
+/**
+ * Distributed deadline queue that cancels reservations left unpaid.
+ *
+ * <p>An unpaid reservation holds a seat, so the deadline must fire even if the backend replica that
+ * created it has since been replaced. A JVM timer cannot survive that, and a database poll across
+ * replicas would either duplicate work or need a lock — so the queue lives in Redis and every
+ * replica is an equal worker competing for the same tasks.
+ *
+ * <h2>Design</h2>
+ *
+ * Two sorted sets hold the state. {@code scheduled} is keyed by the reservation's expiry, and
+ * {@code processing} by a lease deadline. All three transitions run as Lua scripts, because Redis
+ * executes a script atomically and that is what makes the queue safe with several workers:
+ *
+ * <ul>
+ *   <li><b>schedule</b> — adds the task only if it is in neither set, then publishes a wake-up.
+ *       Idempotent, so a retried booking cannot enqueue the same reservation twice.
+ *   <li><b>claim</b> — first moves tasks whose lease has expired from {@code processing} back to
+ *       {@code scheduled}, then pops one due task into {@code processing} with a fresh lease. Since
+ *       this is one atomic script, two replicas cannot claim the same reservation.
+ *   <li><b>retry</b> — returns a failed task to {@code scheduled} with a new deadline.
+ * </ul>
+ *
+ * <p>The lease is what makes a worker crash recoverable: a task claimed by a replica that dies is
+ * not lost, it simply becomes claimable again once its lease expires.
+ *
+ * <p>Workers are woken by a Redis pub/sub topic rather than polling, with a local timer for the
+ * next known deadline and a periodic {@link #recoverMissedWakeup()} sweep as a backstop for a
+ * notification lost while a replica was restarting.
+ *
+ * <p>Patterns: <b>Strategy</b> — this is one implementation of
+ * {@link ReservationTimeoutTaskScheduler}; {@link DisabledReservationTimeoutTaskScheduler} is the
+ * no-op alternative selected when the feature is switched off, so a deployment without Redis
+ * degrades instead of failing to start.
+ */
 public class RedisReservationTimeoutTaskScheduler
         implements ReservationTimeoutTaskScheduler, SmartLifecycle {
 
@@ -110,6 +145,15 @@ public class RedisReservationTimeoutTaskScheduler
                         });
     }
 
+    /**
+     * Enqueues a reservation for cancellation at {@code expiresAt}.
+     *
+     * <p>Silent when the reservation is already queued: the script checks both sets first, so
+     * calling this again after a retried booking neither duplicates the task nor moves its
+     * deadline. Only a genuine insert is logged.
+     *
+     * @throws IllegalArgumentException if the reservation ID is not positive or the expiry is null
+     */
     @Override
     public void schedule(Long reservationId, OffsetDateTime expiresAt) {
         if (reservationId == null || reservationId <= 0 || expiresAt == null) {
@@ -197,6 +241,13 @@ public class RedisReservationTimeoutTaskScheduler
         return Integer.MAX_VALUE - 100;
     }
 
+    /**
+     * Periodic backstop for the pub/sub wake-up.
+     *
+     * <p>Redis pub/sub does not retain messages, so a notification published while this replica was
+     * restarting or briefly disconnected is gone. Without this sweep such a task would wait for the
+     * next unrelated wake-up; with it, the worst case is one interval of delay.
+     */
     @Scheduled(fixedDelayString = "${app.reservation-timeout.recovery-interval:30s}")
     public void recoverMissedWakeup() {
         requestQueueRefresh();
