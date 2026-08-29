@@ -32,6 +32,33 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 @Service
+/**
+ * Booking of seats for a segment of a trip.
+ *
+ * <p>A seat is not booked for a whole trip but for a range of stops, so the same physical seat can
+ * legitimately be sold several times on one departure as long as the segments do not overlap. Every
+ * availability decision therefore compares travel positions rather than trip identity.
+ *
+ * <h2>Why the locking is explicit</h2>
+ *
+ * Two passengers selecting the same seat at the same moment would both read it as free and both
+ * insert, because nothing in the schema forbids the second row — overlap is a property of a range,
+ * not a unique key. The check therefore takes a PostgreSQL advisory lock per seat before reading
+ * the existing passengers, which serialises the read-decide-insert sequence for that seat only,
+ * leaving bookings for other seats fully concurrent.
+ *
+ * <p>Locks are acquired in a sorted order (see the {@code TreeSet} in
+ * {@link #createReservation(ReservationRequest)}), so two multi-seat bookings that share seats can
+ * never take them in opposite orders and deadlock.
+ *
+ * <p>Corrupt or unreadable segment data fails closed — a seat that cannot be proven free is treated
+ * as taken, since double-selling a seat is worse than refusing a booking.
+ *
+ * <p>A new reservation is {@code PENDING}, not confirmed: the seat is held only until the payment
+ * deadline scheduled by
+ * {@link cz.cvut.ear.bus2holiday.reservation.timeout.ReservationTimeoutTaskScheduler}, and is
+ * confirmed later by the payment CDC event.
+ */
 public class ReservationService {
 
     private final ReservationRepository reservationRepo;
@@ -254,6 +281,16 @@ public class ReservationService {
         }
     }
 
+    /**
+     * Whether {@code seatNumber} is free for the requested segment.
+     *
+     * <p>Takes the per-seat advisory lock before reading, so the answer stays true until the caller
+     * commits. Callers must already hold the enclosing transaction — the lock is released with it.
+     *
+     * <p>Availability is decided by segment overlap, not by presence: an existing passenger who
+     * leaves at or before the requested boarding stop, or boards at or after the requested exit,
+     * does not conflict.
+     */
     private boolean isSeatAvailable(
             Trip trip,
             String seatNumber,
