@@ -554,10 +554,19 @@ collector that reads the container logs and decodes the ECS payload back into fi
 COMPOSE_PROFILES=dev,observability docker compose up --build -d
 ```
 
-Kibana is then at http://localhost:5601 over the `omnibus-logs-*` index pattern. Because the
-application fields survive collection, a request can be followed across services by its
-`trace.id` — the Gateway, Core, and Payment Service all emit the same value for one request —
-and traffic can be sliced by `event.action`, `http.response.status_code`, or `code.function`.
+Kibana is then at http://localhost:5601. The data view and a dashboard are imported on startup by
+the `kibana-init` job, so nothing has to be created by hand — open **Omnibus — request overview**
+for response classes over time, failures by service, and the busiest controller methods.
+
+Because the application fields survive collection, a request can be followed across services by
+its `trace.id` — the Gateway, Core, and Payment Service all emit the same value for one request.
+Filtering the dashboard by a single `trace.id` is the quickest way to see one booking travel
+through all three. Traffic can equally be sliced by `event.action`,
+`http.response.status_code`, or `code.function`.
+
+The dashboard lives in [deploy/kibana/omnibus-dashboard.ndjson](deploy/kibana/omnibus-dashboard.ndjson).
+Edit it in Kibana, export the saved objects over that file, and the next start redeploys it — the
+import runs with `overwrite=true`.
 
 The profile is opt-in because Elasticsearch costs roughly a gigabyte of RAM that the application
 stack itself does not need. Its port stays on loopback, and security is disabled on the node on
