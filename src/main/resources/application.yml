@@ -77,6 +77,16 @@ app:
       entry-ttl: ${REVOCATION_CACHE_ENTRY_TTL:48h}
       reconcile-interval: ${REVOCATION_RECONCILE_INTERVAL:12h}
       cdc-freshness: ${REVOCATION_CDC_FRESHNESS:45s}
+  bootstrap:
+    # Creates the first SuperAdmin on an empty database. Public registration only ever produces a
+    # Passenger, so without these the administrative surface is unreachable on a fresh install.
+    # Leave blank once the account exists; the runner is idempotent and never touches an existing
+    # SuperAdmin, but the credentials have no reason to stay in the environment.
+    super-admin:
+      email: ${ADMIN_BOOTSTRAP_EMAIL:}
+      password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+      first-name: ${ADMIN_BOOTSTRAP_FIRST_NAME:System}
+      last-name: ${ADMIN_BOOTSTRAP_LAST_NAME:Administrator}
   cors:
     # Comma-separated origin patterns accepted by the CORS filters. Spring rejects any request
     # carrying an unlisted Origin with 403 — including same-origin POSTs, which browsers always

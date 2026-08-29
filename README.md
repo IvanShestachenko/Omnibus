@@ -28,10 +28,12 @@ A demo user is available for testing:
 12. [Testing](#testing)
 13. [Layered Architecture of Backend Core](#layered-architecture-of-backend-core)
 14. [Current Architecture and Roadmap](#current-architecture-and-roadmap)
-15. [Operations](#operations)
-16. [Versioning and Releases](#versioning-and-releases)
-17. [Screenshots](#screenshots)
-18. [Authors](#authors)
+15. [Log Aggregation (Elasticsearch)](#log-aggregation-elasticsearch)
+16. [Design Patterns](#design-patterns)
+17. [Operations](#operations)
+18. [Versioning and Releases](#versioning-and-releases)
+19. [Screenshots](#screenshots)
+20. [Authors](#authors)
 
 ---
 
@@ -178,6 +180,27 @@ read-only secrets; no signing key is included in the image or application JAR.
 
 `SPRING_PROFILES_ACTIVE=demo` in `.env.example` loads the synthetic dataset so there are
 trips to search and book immediately. Drop it for an empty, migration-only schema.
+
+#### Base data for a new database: the first administrator
+
+Flyway creates the schema but no accounts, and public registration only ever produces a Passenger —
+so a freshly migrated database has no way into any `ROLE_ADMIN` endpoint. Set these two values
+before the first start to have the Core Backend create the initial SuperAdmin:
+
+```
+ADMIN_BOOTSTRAP_EMAIL=admin@your-domain.example
+ADMIN_BOOTSTRAP_PASSWORD=<at least 12 characters>
+```
+
+Sign in with them, change the password through the profile endpoint, then clear both values from
+`.env`. Leaving them set is not dangerous — the runner does nothing when a SuperAdmin already
+exists, and it refuses to promote an address that belongs to another account — but the credentials
+have no reason to remain in the environment.
+
+The account is created by
+[`SuperAdminBootstrap`](src/main/java/cz/cvut/ear/bus2holiday/config/SuperAdminBootstrap.java) and
+logs a warning on the run that creates it. With no credentials configured the runner is a no-op,
+which is why the demo dataset ships without an administrator.
 
 The frontend service bind-mounts `./frontend` and keeps `node_modules` in a named volume, so
 the container never picks up host-platform rollup/esbuild binaries. After changing
@@ -519,6 +542,129 @@ Roadmap:
 - **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.
 
 ---
+
+## Log Aggregation (Elasticsearch)
+
+The Java services log Elastic Common Schema JSON to stdout
+(`CONSOLE_LOG_STRUCTURED_FORMAT=ecs`), so aggregation is a matter of collecting and indexing
+rather than parsing. An opt-in Compose profile adds Elasticsearch, Kibana, and a Filebeat
+collector that reads the container logs and decodes the ECS payload back into fields:
+
+```bash
+COMPOSE_PROFILES=dev,observability docker compose up --build -d
+```
+
+Kibana is then at http://localhost:5601 over the `omnibus-logs-*` index pattern. Because the
+application fields survive collection, a request can be followed across services by its
+`trace.id` — the Gateway, Core, and Payment Service all emit the same value for one request —
+and traffic can be sliced by `event.action`, `http.response.status_code`, or `code.function`.
+
+The profile is opt-in because Elasticsearch costs roughly a gigabyte of RAM that the application
+stack itself does not need. Its port stays on loopback, and security is disabled on the node on
+that basis; it holds only logs and is never published.
+
+## Design Patterns
+
+Each entry states where the pattern lives and what problem it solves here — the patterns were
+adopted to answer concrete constraints, not applied decoratively.
+
+### Transactional Outbox
+
+`PaymentRefundCommand` ([model](src/main/java/cz/cvut/ear/bus2holiday/model/PaymentRefundCommand.java),
+[consumer](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/refund/PaymentRefundCommandConsumer.java))
+
+A refund has to happen exactly once even though it spans two services. Publishing to Kafka from
+inside the Core transaction would allow a message for a transaction that later rolls back, and
+publishing after commit would lose the message if the process dies in between. Core instead writes
+the refund command to its own table in the same transaction as the business change; Debezium reads
+the committed row from the WAL and publishes it. The database commit is the single point of truth,
+so the message cannot disagree with the data.
+
+### Strategy
+
+[`PaymentGateway`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/gateway/PaymentGateway.java)
+with [`MockPaymentGateway`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/gateway/mock/MockPaymentGateway.java);
+selected by `PAYMENT_GATEWAY_PROVIDER`.
+
+The provider is an external dependency that must be swappable without touching payment logic, and
+must be substitutable in tests and demos. `PaymentApplicationService` depends on the interface only.
+
+The reservation timeout scheduler uses the same shape:
+[`ReservationTimeoutTaskScheduler`](src/main/java/cz/cvut/ear/bus2holiday/reservation/timeout/ReservationTimeoutTaskScheduler.java)
+has a Redis implementation and a disabled no-op implementation, so deployments without Redis
+degrade instead of failing to start.
+
+### Observer
+
+[`CdcBatchObserver`](src/main/java/cz/cvut/ear/bus2holiday/messaging/CdcBatchObserver.java),
+implemented by [`RevocationCdcObserver`](src/main/java/cz/cvut/ear/bus2holiday/security/revocation/RevocationCdcObserver.java)
+
+Several subsystems must react to the same stream of database changes. The consumer publishes
+batches to registered observers rather than knowing what depends on them, so a new reaction is a
+new bean and not an edit to the consumer.
+
+### Facade (Application Service)
+
+[`PaymentApplicationService`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/application/PaymentApplicationService.java)
+
+Initiating a payment means checking booking eligibility over HTTP against Core, persisting a
+transaction, and calling the gateway. The controller sees one method instead of three
+collaborators, which keeps the orchestration order — and its failure handling — in one place.
+
+### State
+
+[`ReservationStatus`](src/main/java/cz/cvut/ear/bus2holiday/model/enums/ReservationStatus.java),
+[`PaymentStatus`](src/main/java/cz/cvut/ear/bus2holiday/model/enums/PaymentStatus.java),
+[`TripStatus`](src/main/java/cz/cvut/ear/bus2holiday/model/enums/TripStatus.java),
+[`GatewayPaymentState`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/gateway/GatewayPaymentState.java)
+
+Reservations, payments, and trips each move through a lifecycle where only certain transitions are
+legal, and transitions arrive concurrently from users, schedulers, and CDC events. The permitted
+transitions are drawn in `spec/parsed_diagrams/State_machine_*.txt` and enforced in the services
+that own each aggregate.
+
+### Repository
+
+[`dao/`](src/main/java/cz/cvut/ear/bus2holiday/dao) — Spring Data JPA interfaces.
+
+Persistence is expressed as collection-like interfaces, which keeps query construction out of the
+service layer and lets integration tests run the real queries against PostgreSQL via Testcontainers.
+
+### Data Mapper (DTO)
+
+[`dto/mapper/`](src/main/java/cz/cvut/ear/bus2holiday/dto/mapper) — seven mappers.
+
+JPA entities carry lazy associations and internal fields that must not reach the API. Mappers keep
+the wire contract independent of the persistence model, so a schema change does not silently alter
+a response.
+
+### Chain of Responsibility
+
+`BackendAccessLogFilter` → `JwtAuthenticationFilter` → `InternalSystemAuthenticationFilter`
+([observability](src/main/java/cz/cvut/ear/bus2holiday/observability),
+[config](src/main/java/cz/cvut/ear/bus2holiday/config),
+[security](src/main/java/cz/cvut/ear/bus2holiday/security))
+
+Cross-cutting concerns are ordered links in a chain, each free to handle a request or pass it on.
+Ordering is explicit, so authentication cannot run before a trace ID exists.
+
+### Publish–Subscribe
+
+Kafka topics `omnibus.cache-invalidation`, `omnibus.payments`, `omnibus.reservations`.
+
+Cache invalidation must reach *every* replica, while payment events must be processed by exactly
+one. Both are the same transport with different consumer-group strategies: a per-pod group ID
+broadcasts, a stable shared group ID distributes.
+
+### Interceptor
+
+[`ControllerAuditInterceptor`](src/main/java/cz/cvut/ear/bus2holiday/observability/ControllerAuditInterceptor.java),
+registered in [`WebMvcConfig`](src/main/java/cz/cvut/ear/bus2holiday/config/WebMvcConfig.java)
+
+A servlet filter runs before Spring MVC resolves a handler and can only report the raw URL. The
+interceptor runs after resolution, so it attributes a request to `UserController#getMe` rather than
+to a URL containing identifiers — which is what makes latency and error rates groupable per
+endpoint.
 
 ## Operations
 

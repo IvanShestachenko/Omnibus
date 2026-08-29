@@ -22,6 +22,30 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+/**
+ * Entry point for paying a reservation.
+ *
+ * <p>Paying touches three collaborators that must be used in a fixed order: booking eligibility is
+ * checked over HTTP against Core, a payment row is persisted, and only then is the provider
+ * charged. The order is not incidental — reversing any two of them either charges for a reservation
+ * that cannot be paid, or takes money with no local record of it. Keeping the sequence and its
+ * failure handling in one class is what stops that order from being re-derived at each call site.
+ *
+ * <p>Payment is deliberately two-phase. {@link #initiate} reserves a payment and returns a token;
+ * {@link #confirm} settles it. A single call would leave the client unable to distinguish "not
+ * charged" from "charged but the response was lost", which is exactly the case that must not be
+ * retried blindly.
+ *
+ * <p>Once the provider holds a session, its outcome is treated as the financial fact. This service
+ * does not confirm the reservation itself: it records the payment, and Core reacts to that row
+ * through change-data capture. That keeps the money decision and the booking decision in the
+ * service that owns each, at the cost of the confirmation being eventually consistent.
+ *
+ * <p>Patterns: <b>Facade</b> over the eligibility client, the transaction service, and the payment
+ * gateway — the controller depends on this one type instead of the three. The gateway itself is a
+ * <b>Strategy</b> ({@link cz.cvut.ear.bus2holiday.payment.gateway.PaymentGateway}), so the provider
+ * can be swapped without touching this class.
+ */
 public class PaymentApplicationService {
 
     private static final Set<TripStatus> PAYABLE_TRIP_STATUSES =
@@ -40,6 +64,20 @@ public class PaymentApplicationService {
         this.paymentGateway = paymentGateway;
     }
 
+    /**
+     * Starts payment for a reservation and returns the token used to confirm it.
+     *
+     * <p>Eligibility is asked of Core rather than judged locally: this service holds no booking
+     * state, so whether a reservation is still payable — not cancelled, not expired, owned by this
+     * user, on a trip that has not departed — is only knowable there.
+     *
+     * <p>Reuses an existing payment instead of creating a second one when called again for the same
+     * reservation, so a client retry after a lost response resumes the original attempt.
+     *
+     * @return the payment plus whether it was newly created, which the controller turns into 201 or
+     *     200
+     * @throws PaymentOperationException if the reservation is not payable or Core is unreachable
+     */
     public InitiatedPayment initiate(
             Long userId,
             Long reservationId,
@@ -80,6 +118,20 @@ public class PaymentApplicationService {
         return new InitiatedPayment(payment, initiated.created());
     }
 
+    /**
+     * Settles a payment previously returned by {@link #initiate}.
+     *
+     * <p>Idempotent by status: an already completed payment is returned unchanged rather than
+     * charged twice, and a failed one is reported as declined. Both are ordinary outcomes of a
+     * client retrying after a dropped response.
+     *
+     * <p>Eligibility is re-checked only while no provider session exists yet. Once one does, the
+     * provider's result is authoritative and this method reports it — cancelling a charge the
+     * provider has already accepted is a compensation Core performs, not something to decide here.
+     *
+     * @throws PaymentOperationException if the token is unknown or not owned by this user, if the
+     *     payment is in a state that cannot be confirmed, or if the provider declines
+     */
     public PaymentSnapshot confirm(Long userId, UUID paymentToken) {
         PaymentSnapshot payment =
                 transactions
