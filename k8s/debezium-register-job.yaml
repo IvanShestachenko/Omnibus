@@ -4,7 +4,11 @@ metadata:
   name: debezium-register
   namespace: omnibus
 spec:
-  activeDeadlineSeconds: 240
+  # Registration is not instant: Debezium creates a logical replication slot, and
+  # CREATE_REPLICATION_SLOT blocks until every in-flight transaction on the database drains.
+  # The connector retries that internally for up to six 90-second attempts, so a deadline
+  # shorter than roughly nine minutes can kill a registration that would have succeeded.
+  activeDeadlineSeconds: 600
   backoffLimit: 3
   ttlSecondsAfterFinished: 300
   template:
