@@ -18,6 +18,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+/**
+ * Registration and login — the only place tokens are issued.
+ *
+ * <p>Core holds the RSA private key and is therefore the single issuer; the Gateway and the Payment
+ * Service carry only the public key and can verify but never mint. A token embeds the user ID
+ * alongside the subject so downstream services can identify the caller without a lookup back here.
+ *
+ * <p>Registration signs the user in immediately rather than redirecting to a login form: the
+ * password was just supplied and re-asking for it adds a step without adding assurance.
+ *
+ * <p>Two fields are normalised to {@code null} rather than stored empty. A blank phone number would
+ * otherwise collide on the unique constraint the moment a second user also left it blank, and an
+ * unlisted country is recorded as absent instead of as text the rest of the system cannot interpret.
+ * Currency is derived from the country when the client does not choose one.
+ *
+ * <p>Note that a token, once issued, stays cryptographically valid for its full lifetime — banning
+ * an account cannot revoke it. That is what
+ * {@link cz.cvut.ear.bus2holiday.security.revocation.AccountRevocationCache} exists to handle.
+ */
 public class AuthService {
 
     private final AuthenticationManager authenticationManager;

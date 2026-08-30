@@ -29,6 +29,41 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.Arrays;
 import java.util.List;
 
+/**
+ * Web security for the Core Backend: stateless JWT authentication and the public/private split.
+ *
+ * <h2>Why stateless</h2>
+ *
+ * No session is created ({@code SessionCreationPolicy.STATELESS}) and CSRF protection is disabled.
+ * Both follow from the same fact: authentication is a bearer token the client sends explicitly, not
+ * a cookie the browser attaches automatically. CSRF exists to stop a third-party page from riding
+ * an ambient cookie; with no cookie there is nothing to ride, and a CSRF token would only add
+ * ceremony. Statelessness is also what lets the HPA add and remove replicas freely — no replica
+ * holds session state another one would need.
+ *
+ * <p>An unauthenticated request gets 401 from {@code HttpStatusEntryPoint} rather than a redirect
+ * to a login form: this serves an API, and a 302 to HTML would be useless to a JSON client.
+ *
+ * <h2>What is public</h2>
+ *
+ * Trip search, individual trips, seat availability, routes, and terminals are open, because a
+ * visitor has to be able to browse and price a journey before deciding to register. Everything
+ * else defaults to authenticated via {@code anyRequest().authenticated()} — the allowlist is
+ * explicit, so a newly added endpoint is closed until someone deliberately opens it.
+ *
+ * <h2>Two authentication filters</h2>
+ *
+ * {@link cz.cvut.ear.bus2holiday.security.InternalSystemAuthenticationFilter} runs first and only
+ * looks at {@code /api/booking/internal/**}, where the Payment Service authenticates with a shared
+ * service token and receives {@code ROLE_SYSTEM}. {@link JwtAuthenticationFilter} then handles
+ * ordinary user tokens. Keeping service-to-service credentials on a separate path and a separate
+ * role means an internal endpoint can never be reached with a user's JWT, however privileged that
+ * user is.
+ *
+ * <p>Role checks themselves live on the controllers as {@code @PreAuthorize}, enabled by
+ * {@code @EnableMethodSecurity}, rather than as URL patterns here — an endpoint carries its own
+ * authorisation, so moving or renaming it cannot silently detach the rule.
+ */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity

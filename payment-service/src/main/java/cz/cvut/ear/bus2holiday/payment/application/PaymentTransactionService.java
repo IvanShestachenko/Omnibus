@@ -15,6 +15,23 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+/**
+ * Persistence boundary for payments — every state transition a payment can undergo, and nothing
+ * else.
+ *
+ * <p>Split out from {@link PaymentApplicationService} so that orchestration and storage have
+ * separate transaction boundaries. That separation is what allows the orchestration to call an
+ * external payment provider <em>without</em> holding a database transaction open across a network
+ * call: each write here commits on its own, and a slow provider ties up a connection for the call
+ * only, not for the whole flow.
+ *
+ * <p>{@link #createOrReuse} is the reason a retry is safe. A payment already active for a
+ * reservation is returned instead of a second one being created, so a client retrying after a lost
+ * response resumes its original attempt rather than opening a parallel charge for the same seat.
+ *
+ * <p>Reads are marked {@code readOnly}, which lets the driver skip dirty-checking and lets a
+ * replica serve them if one is ever added.
+ */
 public class PaymentTransactionService {
 
     private static final Set<PaymentStatus> ACTIVE_STATUSES =
