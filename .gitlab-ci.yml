@@ -298,7 +298,10 @@ deploy-k3s:
       kubectl rollout status deployment/debezium-connect -n omnibus --timeout=300s
       kubectl delete job/debezium-register -n omnibus --ignore-not-found
       kubectl apply -f k8s/debezium-register-job.yaml
-      kubectl wait --for=condition=complete job/debezium-register -n omnibus --timeout=180s
+      # Must outlast the Job's own activeDeadlineSeconds. Waiting less means the pipeline can
+      # declare failure while the Job is still working and would have finished — the Job has to be
+      # the one that decides it failed, with CI only reporting that verdict.
+      kubectl wait --for=condition=complete job/debezium-register -n omnibus --timeout=660s
       # snapshot.mode=no_data does not emit rows changed before the connector publication was
       # updated. Idempotent no-op updates republish durable commands and terminal reservation
       # states after the connector task is ready.
@@ -325,6 +328,12 @@ deploy-k3s:
     - k3d-local
   only:
     - main
+  # The k3d cluster and its runner live on a developer laptop, so this job has no runner most of
+  # the time and sat in `pending` until the pipeline was marked failed — reporting an outage of the
+  # runner as a failure of the commit. Manual keeps the job available to start by hand once the
+  # cluster is up, without every merge to main waiting on hardware that is usually off.
+  when: manual
+  allow_failure: true
 
 # A Git tag alone does not populate the project's Releases page — GitLab creates a Release only
 # when release-cli is invoked. `needs: []` starts this job immediately: the tag points at a commit

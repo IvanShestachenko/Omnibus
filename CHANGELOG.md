@@ -28,6 +28,56 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.0] — 2026-08-29
+
+### Added
+- Opt-in log aggregation: Elasticsearch, Kibana, and a Filebeat collector. The services already
+  emit Elastic Common Schema JSON, so collection preserves the application's own fields and a
+  request can be followed across the Gateway, Core, and Payment Service by its `trace.id`.
+- The Kibana data view and a dashboard are imported on startup, so the stack is something you open
+  rather than something you configure.
+- Javadoc on the classes carrying architectural decisions — the leased timeout queue, two-phase
+  payment, ordered seat locking, CDC payment settlement, the revocation cache, and rate limiting —
+  each stating why it was built that way and naming the pattern it implements.
+- A README section documenting the ten design patterns present in the code, with locations, and
+  the base data an empty database needs.
+
+### Fixed
+- Dashboard panels aggregated on `.keyword` subfields that Filebeat's ECS template does not
+  create, so they rendered empty despite a successful import.
+
+## [0.10.0] — 2026-08-29
+
+### Added
+- A `HandlerInterceptor` that attributes each request to the controller method that served it.
+  The access-log filter runs before Spring MVC resolves a handler and can only report the raw URL,
+  so latency and error rates were not groupable per endpoint once a path contained identifiers.
+- An opt-in runner that creates the first SuperAdmin on an empty database. Every administrative
+  endpoint requires `ROLE_ADMIN` and public registration only ever produces a Passenger, so a
+  freshly migrated database had no route into the administrative surface.
+
+### Fixed
+- Unknown routes answer 404 and unsupported verbs 405 with an `Allow` header, instead of 500 with
+  a stack trace logged at ERROR. Spring reports both as exceptions, and both fell into the
+  handler's catch-all.
+
+## [0.9.1] — 2026-08-29
+
+Release process and repository hygiene. No runtime behaviour changes.
+
+### Added
+- `CHANGELOG.md`, a documented versioning policy, and a CI `release` job that turns each tag into
+  a GitLab Release — a tag alone does not populate the Releases page.
+- `.mailmap`, collapsing eight author identities onto the two people who wrote the project so
+  `git shortlog` and GitLab's contributor graph attribute work correctly.
+- `docs/DEPLOYMENT-ORACLE.md` describing the demonstration host, including the two firewall layers
+  traffic has to pass.
+
+### Fixed
+- The k3s deployment job is manual. Its runner lives on a developer laptop, so with that machine
+  off the job sat in `pending` until the pipeline was marked failed, reporting a runner outage as
+  a failure of the commit.
+
 ## [0.9.0] — 2026-08-22
 
 Release candidate for the semester submission. The Payment Service moves onto the public path and
