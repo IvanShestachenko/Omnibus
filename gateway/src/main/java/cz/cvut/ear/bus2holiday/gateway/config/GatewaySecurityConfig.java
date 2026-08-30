@@ -31,6 +31,37 @@ import org.springframework.security.web.server.context.NoOpServerSecurityContext
 import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 
+/**
+ * Authentication at the edge: three ordered filter chains, one per class of traffic.
+ *
+ * <p>Verification happens here rather than in each service, so a request that reaches Core or the
+ * Payment Service has already had its token checked. The Gateway holds only the RSA <em>public</em>
+ * key — it can verify a signature but cannot produce one. Only Core, which issues tokens, has the
+ * private key, so compromising the Gateway does not let an attacker mint credentials.
+ *
+ * <h2>The chains, in order</h2>
+ *
+ * <ol>
+ *   <li><b>{@code /api/booking/internal/**} — {@code denyAll}.</b> These endpoints exist for
+ *       service-to-service calls authenticated by a shared token, and services reach each other
+ *       directly over the cluster network. Refusing them at the edge means the internal API has no
+ *       route in from the internet at all, rather than relying on the token alone to hold the line.
+ *   <li><b>Public endpoints — {@code permitAll}, and deliberately no resource server.</b> A visitor
+ *       must be able to search trips before registering. Omitting the resource server matters: with
+ *       it installed, a stale or malformed {@code Authorization} header left over from an expired
+ *       session would fail browsing that needs no authentication at all.
+ *   <li><b>Everything else under {@code /api/**} — authenticated.</b> The catch-all is closed, so a
+ *       new endpoint is protected until someone deliberately adds it to the public list.
+ * </ol>
+ *
+ * <h2>Token validation</h2>
+ *
+ * RS256 is pinned as the only accepted algorithm, which closes the algorithm-substitution attack
+ * where a token arrives claiming a different (or absent) signature scheme. An {@code exp} claim is
+ * required — a token without one would otherwise validate forever — and
+ * {@link org.springframework.security.oauth2.jwt.JwtTimestampValidator} runs with zero clock skew,
+ * since issuer and verifier are containers sharing one host clock and no leeway is warranted.
+ */
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
 public class GatewaySecurityConfig {

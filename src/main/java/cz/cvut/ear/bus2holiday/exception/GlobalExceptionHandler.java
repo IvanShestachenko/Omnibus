@@ -21,6 +21,25 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Translates exceptions into HTTP responses, so controllers can throw domain exceptions and stay
+ * free of status-code handling.
+ *
+ * <p>The mapping is deliberate about which failures are the client's and which are ours. A seat
+ * already taken is 409, not 400 — the request was well-formed, the world simply changed. An expired
+ * reservation is 410 rather than 404, which tells a client the resource existed and is gone instead
+ * of implying it never existed. Validation failures return the offending fields so a form can
+ * highlight them rather than showing one generic message.
+ *
+ * <p>Response bodies use {@link ApiError} — a short machine-readable label plus a human message —
+ * and never carry a stack trace or an internal identifier.
+ *
+ * <p>The catch-all at the bottom is the one to be careful with: anything not mapped above becomes
+ * 500. Spring reports several ordinary situations as exceptions, so an unmatched path and an
+ * unsupported HTTP verb are handled explicitly just above it — without those they would land in the
+ * catch-all and report a client mistake as a server fault, logging a stack trace for every stray
+ * request.
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
