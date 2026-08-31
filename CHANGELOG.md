@@ -28,6 +28,24 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.12.0] — 2026-09-01
+
+### Added
+- Indexes for the seat-occupancy lookup, the most frequent read in the system. PostgreSQL does not
+  index foreign keys on its own, so both sides of the `reservation_passenger` → `reservation` join
+  were unindexed and every search result, seat map, and booking attempt fell back to a parallel
+  sequential scan over both tables. Measured on 500,000 reservations, the occupancy query drops from
+  59 ms and 18,600 shared buffers to 1.1 ms and 326 — a bitmap index scan feeding an index-only scan.
+  The seat number is carried in the second index, so the single-seat availability check under the
+  advisory lock is answered without touching the heap.
+
+### Removed
+- `booked_segment`. The table was created by the initial schema and never written to: segments are
+  derived from the `origin_route_stop_id` / `target_route_stop_id` pair added to `reservation` in V3,
+  and no entity, query, or Debezium capture list referenced it.
+
+---
+
 ## [0.11.6] — 2026-09-01
 
 ### Fixed
