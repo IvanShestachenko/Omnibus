@@ -28,6 +28,14 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.5] — 2026-09-01
+
+### Fixed
+- The seat map's rounded card now clips its content instead of letting the last row's corner
+  seat poke past the curve — the border-radius was larger than the container's padding.
+
+---
+
 ## [0.11.4] — 2026-09-01
 
 ### Docs
