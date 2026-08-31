@@ -1,9 +1,14 @@
-{
-	admin off
-	auto_https off
-}
+# Two entry points on purpose.
+#
+# The named site gets an automatic Let's Encrypt certificate, which the Vercel-hosted client
+# requires: that page is served over HTTPS, and a browser blocks plain-HTTP API calls from it as
+# mixed content. A bare IP cannot be given a certificate, so the deployment needs a hostname —
+# nip.io resolves <anything>.<ip>.nip.io to <ip> without owning a domain.
+#
+# The port-only site stays as the plain-HTTP fallback reachable directly by IP, so the demo keeps
+# working if certificate issuance ever fails.
 
-:80 {
+(omnibus_routes) {
 	encode gzip
 
 	# The API keeps its /api prefix end to end: the Gateway routes on Path=/api/**.
@@ -33,4 +38,14 @@
 		output stdout
 		format console
 	}
+}
+
+# Defaults to localhost so a local `prod` profile run issues an internal self-signed certificate
+# instead of reaching out to Let's Encrypt for a name it does not own.
+{$PUBLIC_HOSTNAME:localhost} {
+	import omnibus_routes
+}
+
+:80 {
+	import omnibus_routes
 }

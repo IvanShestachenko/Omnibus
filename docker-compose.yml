@@ -174,14 +174,23 @@ services:
     init: true
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-80}:80"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_TLS_PORT:-443}:443"
     depends_on:
       gateway:
         condition: service_healthy
+    environment:
+      # A hostname here switches Caddy to automatic HTTPS for it. Required for a browser on an
+      # HTTPS page to call this API at all — mixed content is blocked — and a bare IP cannot be
+      # given a certificate. Left unset, Caddy self-signs for localhost and only :80 is useful.
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:-}
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
       - /config:size=8m
-      - /data:size=8m
+    volumes:
+      # Certificates must outlive the container: Let's Encrypt rate-limits duplicate issuance,
+      # so a tmpfs here would burn through the weekly allowance on ordinary restarts.
+      - caddy_data:/data
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 15s
@@ -601,3 +610,4 @@ volumes:
   frontend_node_modules:
   elasticsearch_data:
   filebeat_data:
+  caddy_data:
