@@ -545,6 +545,7 @@
   background: #FFFFFF;
   border: 2px solid var(--border-hover);
   border-radius: 28px;
+  overflow: hidden;
 }
 
 .bus-cockpit {
