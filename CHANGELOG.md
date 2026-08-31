@@ -28,6 +28,18 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.3] — 2026-09-01
+
+### Fixed
+- The bus seat map's aisle now stays a straight column for every row. A row with an uneven seat
+  count (the merged leftover-seat row from 0.11.2) previously split its two halves with equal
+  width regardless of content, so the heavier side overflowed instead of fitting.
+
+### Changed
+- The Oracle demo host now deploys from CI on release tags instead of by hand.
+
+---
+
 ## [0.11.2] — 2026-08-31
 
 ### Fixed
