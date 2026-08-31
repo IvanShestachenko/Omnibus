@@ -53,13 +53,14 @@ a working demo.
 11. [API Endpoints](#api-endpoints)
 12. [Testing](#testing)
 13. [Layered Architecture of Backend Core](#layered-architecture-of-backend-core)
-14. [Current Architecture and Roadmap](#current-architecture-and-roadmap)
-15. [Log Aggregation (Elasticsearch)](#log-aggregation-elasticsearch)
-16. [Design Patterns](#design-patterns)
-17. [Operations](#operations)
-18. [Versioning and Releases](#versioning-and-releases)
-19. [Screenshots](#screenshots)
-20. [Authors](#authors)
+14. [Specification Coverage](#specification-coverage)
+15. [Current Architecture and Roadmap](#current-architecture-and-roadmap)
+16. [Log Aggregation (Elasticsearch)](#log-aggregation-elasticsearch)
+17. [Design Patterns](#design-patterns)
+18. [Operations](#operations)
+19. [Versioning and Releases](#versioning-and-releases)
+20. [Screenshots](#screenshots)
+21. [Authors](#authors)
 
 ---
 
@@ -360,7 +361,8 @@ rollout procedure, backup, rollback, and key rotation.
   key and verifies with the matching public key; the default expiration is 12 hours
 - **External key material** — production PEM files are mounted at runtime and never
   packaged in the JAR or container image
-- **RBAC** — `user`, `driver`, `admin` roles via `@PreAuthorize`
+- **RBAC** — `passenger`, `driver`, `admin`, `super_admin` roles via `@PreAuthorize`, with
+  `ROLE_SUPER_ADMIN > ROLE_ADMIN` declared as a Spring Security role hierarchy
 - **Method-level security** on all controllers
 - **CORS** — configured for `http://localhost:*` and Vercel domains
 - **Input validation** — `@Valid` + Bean Validation on all request DTOs
@@ -370,44 +372,70 @@ rollout procedure, backup, rollback, and key rotation.
 
 ## System Roles
 
-| Role | Description |
-|---|---|
-| **Admin** | Full access. Manages users, roles, routes, buses, drivers, and reservations. |
-| **User** | Searches trips, creates and cancels reservations, pays for tickets. |
-| **Driver** | Views assigned trips, manages own availability. |
+A role is the concrete `User` subtype in the JOINED inheritance hierarchy, so an account has exactly
+one. `UserDetails` turns it into the authority `ROLE_<subtype>`.
+
+| Role | Authority | Description |
+|---|---|---|
+| **Passenger** | `ROLE_PASSENGER` | Searches trips, creates and cancels own reservations, pays for tickets. The only role public registration can produce. |
+| **Driver** | `ROLE_DRIVER` | Views assigned trips, manages own availability. |
+| **Admin** | `ROLE_ADMIN` | Manages trips, buses, drivers, and user accounts, including bans. |
+| **SuperAdmin** | `ROLE_SUPER_ADMIN` | Everything an Admin can do, plus routes and route stops. Created by [`SuperAdminBootstrap`](src/main/java/cz/cvut/ear/bus2holiday/config/SuperAdminBootstrap.java) on an empty database. |
+
+`ROLE_SUPER_ADMIN > ROLE_ADMIN` is registered as a `RoleHierarchy`, so a SuperAdmin satisfies every
+`hasRole('ROLE_ADMIN')` check without those checks having to name both roles.
+
+Service-to-service calls are separate from all of this: the Payment Service authenticates with the
+shared `INTERNAL_SYSTEM_TOKEN` and receives the synthetic authority `ROLE_SYSTEM`, which is the only
+thing accepted on `/api/booking/internal/**`.
 
 ---
 
 ## API Endpoints
 
-### Public (no authentication required)
+Each section states what the endpoint requires **in code**. Because `ROLE_SUPER_ADMIN` inherits from
+`ROLE_ADMIN`, everything under *Admin* is open to a SuperAdmin as well; the reverse is not true.
+
+### Public — no authentication
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/auth/login` | Login, returns JWT |
-| `POST` | `/api/auth/register` | New user registration |
+| `POST` | `/api/auth/register` | New user registration — always creates a Passenger |
 | `GET` | `/api/trips/search` | Search trips by criteria |
 | `GET` | `/api/trips/{id}` | Trip details |
 | `GET` | `/api/trips/{id}/available-seats` | Available seats for a trip |
 | `GET` | `/api/routes` | All routes |
+| `GET` | `/api/routes/popular` | Popular routes for the home page |
 | `GET` | `/api/routes/{id}` | Route details with stops |
 | `GET` | `/api/terminals` | Retrieve all terminals |
 
-### Authenticated (any role)
+### Any authenticated role
+Ownership is enforced inside the handler, not by the annotation: a caller reaching another
+account's record gets `403` unless they hold `ROLE_ADMIN`.
+
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/users/me` | My profile |
-| `PUT` | `/api/users/{id}` | Update my profile |
-| `GET` | `/api/reservations` | My reservations |
-| `POST` | `/api/reservations` | Create a reservation |
-| `DELETE` | `/api/reservations/{id}` | Cancel a reservation |
-| `GET` | `/api/drivers/me/trips` | My trips (driver only) |
+| `PUT` | `/api/users/{id}` | Update a profile — own account, or any account for an Admin |
+| `GET` | `/api/reservations` | My reservations; the `?userId=` filter is accepted from an Admin only |
+| `GET` | `/api/reservations/{id}` | Reservation details — own reservation, or any for an Admin |
+| `DELETE` | `/api/reservations/{id}` | Cancel own reservation |
+| `GET` | `/api/buses` | List buses |
+| `GET` | `/api/buses/{id}` | Bus details |
 
-### Passenger payment flow
-
+### Passenger
 | Method | Endpoint | Description |
 |---|---|---|
+| `POST` | `/api/reservations` | Create a reservation — `ROLE_PASSENGER` or `ROLE_ADMIN` |
 | `POST` | `/api/payments` | Create or idempotently reuse a provider session |
 | `POST` | `/api/payments/confirm` | Read and persist the terminal provider result |
+
+### Driver
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/drivers/me/trips` | My assigned trips — `ROLE_DRIVER` |
+| `GET` | `/api/drivers/{id}` | Driver details — `ROLE_DRIVER` or `ROLE_ADMIN` |
+| `PATCH` | `/api/drivers/{id}/availability` | Set availability — `ROLE_DRIVER` or `ROLE_ADMIN` |
 
 The bundled provider is a deterministic mock. Use `pm_mock_success`, `pm_mock_decline`, or
 `pm_mock_timeout` as `paymentMethodId`; no card data or real money is involved. The timeout method
@@ -425,16 +453,38 @@ curl -X POST http://localhost:8080/api/payments/confirm \
   -d '{"paymentToken": "<token-from-initiation>"}'
 ```
 
-### Admin only
+### Admin
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET/POST` | `/api/buses` | List / create buses |
-| `GET/PATCH/DELETE` | `/api/buses/{id}` | Get / update status / delete bus |
-| `GET/POST` | `/api/routes` | List / create routes |
-| `POST/DELETE` | `/api/routes/{id}/stops` | Add / remove route stops |
-| `POST/PUT/DELETE` | `/api/trips` | Manage trips |
-| `GET/POST/DELETE` | `/api/drivers` | Manage drivers |
-| `GET/DELETE` | `/api/users` | List / delete users |
+| `GET` | `/api/trips` | List every trip |
+| `POST` | `/api/trips` | Create a trip |
+| `PUT/DELETE` | `/api/trips/{id}` | Update / delete a trip |
+| `POST` | `/api/buses` | Create a bus |
+| `PUT/DELETE` | `/api/buses/{id}` | Update / delete a bus |
+| `PATCH` | `/api/buses/{id}/status` | Change bus status |
+| `GET/POST` | `/api/drivers` | List / create drivers |
+| `PUT` | `/api/drivers/{id}` | Update a driver |
+| `GET` | `/api/drivers/{id}/trips` | Trips assigned to a driver |
+| `GET` | `/api/users` | List users |
+| `GET/DELETE` | `/api/users/{id}` | Get / delete a user |
+| `POST` | `/api/users/{id}/ban` | Ban an account |
+| `POST` | `/api/users/{id}/unban` | Lift a ban |
+
+### SuperAdmin only
+Routes and their stops define the geography every trip is scheduled against, so editing them is
+kept above the Admin role.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/routes` | Create a route |
+| `PUT/DELETE` | `/api/routes/{id}` | Update / delete a route |
+| `POST` | `/api/routes/{id}/stops` | Add a route stop |
+| `DELETE` | `/api/routes/{id}/stops/{stopId}` | Remove a route stop |
+
+### Internal — service-to-service
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/booking/internal/reservations/{id}` | Booking eligibility for the Payment Service — `ROLE_SYSTEM` only, authenticated with `INTERNAL_SYSTEM_TOKEN` |
 
 ---
 
@@ -481,6 +531,41 @@ curl -X POST http://localhost:8080/api/payments/confirm \
 - **Mappers** handle entity ↔ DTO conversion (`UserMapper`, `BusMapper`, `TripMapper`, `ReservationMapper`, etc.)
 - **Services** contain all business logic and enforce transactional boundaries
 - **Repositories** use Spring Data JPA with custom JPQL queries where needed
+
+---
+
+## Specification Coverage
+
+The system specification in [`spec/`](spec) — the use-case diagram, the per-module requirement
+sheets, the sequence diagrams, and the component diagram — describes the full target system. The
+implementation does not cover all of it, and the difference is a deliberate choice rather than an
+accident of time: the modules that were finished are the ones where the difficulty is *distributed*
+— concurrent writes to the same seat, state that has to stay consistent across replicas, an
+operation that spans two services and must survive either of them dying mid-way. Each of those was
+taken end to end, through the schema, the service, the event transport, and the client. The modules
+left out are the ones that would have been CRUD and templating on top of mechanisms that already
+exist.
+
+| Specified | Status | Notes |
+|---|---|---|
+| Trip Search module | **Implemented** | Segment-occupancy resolution in PostgreSQL, per-pod Caffeine cache, CDC invalidation. |
+| Booking module | **Implemented** | Per-seat advisory locking, segment overlap rules, distributed ten-minute timeout on Redis. |
+| Payment service | **Implemented** | Own schema, two-phase initiate/confirm, idempotent settlement over Kafka, refund outbox. |
+| Auth & Identity module | **Implemented** | RS256, role hierarchy, ban propagated to every replica through the CDC revocation projection. |
+| Cache & Invalidation module | **Implemented** | Debezium → Kafka, per-pod consumer groups for broadcast, shared group for exactly-once handling. |
+| Fleet Management module | **Implemented** | Buses, drivers, and trips as administrative CRUD. |
+| Geography & Routing module | **Partially** | Routes and their stops are managed by a SuperAdmin and drive search; terminals are read-only, with no management endpoints. No graph path-finding, so no connections with transfers. |
+| Trip Execution module | **Not implemented** | No check-in, boarding, per-stop arrival/departure, or delay reporting. `TripStatus` stays `SCHEDULED / IN_PROGRESS / COMPLETED / CANCELLED`; the driver-facing state machine is roadmap. |
+| Notification service | **Not implemented** | No Brevo dispatch and no notification worker. It consumes events the system already publishes, so it adds a template layer rather than a new mechanism. |
+| Stripe as payment provider | **Substituted** | A deterministic mock behind the `PaymentGateway` strategy. It reproduces decline, timeout, and late-success-after-cancellation on demand, which a sandbox cannot do reliably; swapping in a real provider is one adapter. |
+| Fluent Bit as log collector | **Substituted** | Filebeat. The services already emit Elastic Common Schema JSON, so the collector only has to decode and index it. |
+| DDD module decomposition | **Not implemented** | Packages are organised by layer (`controller` / `service` / `dao`), with feature packages for `search`, `reservation`, `messaging`, `security`, and `observability`. The module boundaries in the specification exist on paper, not in the package structure. |
+
+The two service boundaries that do exist were drawn where something is actually paid for them: the
+Payment Service has its own schema, its own release cycle, and is the only component that talks to a
+provider, while the API Gateway is the only process reachable from outside the cluster. Everything
+else shares aggregates with its neighbours, and splitting it across processes would have bought
+distributed transactions in exchange for a nicer diagram.
 
 ---
 
