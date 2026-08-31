@@ -28,6 +28,20 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.4] — 2026-09-01
+
+### Docs
+- Align the project report with the deployed Core, Payment Service, API Gateway, Redis, Kafka,
+  Debezium, Compose, and k3s architecture.
+- Make the Oracle HTTPS deployment the canonical live demo, publish working seeded credentials,
+  and document the rebuild requirement for separately hosted Vite clients.
+- Correct the Oracle network guide for ports 80 and 443, `PUBLIC_HOSTNAME`, CORS, certificate
+  persistence, and trusted-proxy rate limiting.
+- Point Core-specific reservation-timeout and payment-CDC health diagnostics at the direct Core
+  port, and document the current boundary of trace correlation.
+
+---
+
 ## [0.11.3] — 2026-09-01
 
 ### Fixed
