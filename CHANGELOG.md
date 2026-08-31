@@ -28,6 +28,18 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.2] — 2026-08-31
+
+### Fixed
+- The bus seat map now shows a real aisle between the left and right seat pairs instead of a flat,
+  cramped grid, and a lone leftover seat from an uneven seats-per-row split no longer renders as an
+  orphan single-seat row at the back of the bus.
+
+### Docs
+- Point the live demo link at the self-hosted deployment.
+
+---
+
 ## [0.11.1] — 2026-08-31
 
 ### Added
