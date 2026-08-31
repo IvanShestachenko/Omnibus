@@ -28,6 +28,15 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.6] — 2026-09-01
+
+### Fixed
+- The seat map no longer merges a leftover seat into the last full row. That made the merged row
+  wider than every other row on its aisle-heavy side, so it stuck out past the rest of the bus
+  body. The leftover seat is simply omitted now, and every row has a uniform seat count.
+
+---
+
 ## [0.11.5] — 2026-09-01
 
 ### Fixed
