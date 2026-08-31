@@ -540,7 +540,7 @@
 }
 
 .backend-seat-map {
-  min-width: 320px;
+  min-width: 420px;
   padding: var(--space-md);
   background: #FFFFFF;
   border: 2px solid var(--border-hover);
@@ -549,8 +549,9 @@
 
 .bus-cockpit {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
   min-height: 56px;
   margin-bottom: var(--space-md);
   padding: 0 var(--space-md) var(--space-sm);
@@ -577,13 +578,14 @@
 }
 
 .backend-seat-row {
-  display: grid;
-  grid-template-columns: 28px minmax(max-content, 1fr);
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-sm);
 }
 
 .backend-row-number {
+  flex: 0 0 48px;
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-weight: var(--font-bold);
@@ -592,8 +594,14 @@
 
 .backend-row-seats {
   display: flex;
-  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
   gap: var(--space-sm);
+}
+
+.backend-seat-row .backend-row-seats:last-of-type {
+  justify-content: flex-start;
 }
 
 .backend-seat {

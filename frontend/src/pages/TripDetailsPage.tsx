@@ -246,6 +246,13 @@ export const TripDetailsPage: React.FC = () => {
       });
     }
 
+    // Fold a lone leftover seat into the previous row instead of showing an orphan
+    // single-seat row at the back of the bus.
+    if (rowsList.length > 1 && rowsList[rowsList.length - 1].seats.length === 1) {
+      const strandedSeat = rowsList.pop()!.seats[0];
+      rowsList[rowsList.length - 1].seats.push(strandedSeat);
+    }
+
     return rowsList;
   };
 
@@ -774,49 +781,58 @@ export const TripDetailsPage: React.FC = () => {
                     </div>
 
                     <div className="backend-seat-rows">
-                      {seatLayoutRows.map((rowObj) => (
-                        <div className="backend-seat-row" key={rowObj.rowNum}>
-                          <span className="backend-row-number" aria-hidden="true">
-                            {rowObj.rowNum}
-                          </span>
-                          <div className="backend-row-seats">
-                            {rowObj.seats.map((seatNumber) => {
-                              const isAvailable =
-                                trip.availableSeats.includes(seatNumber) &&
-                                !trip.occupiedSeats.includes(seatNumber);
-                              const isSelected = selectedSeats.includes(seatNumber);
-                              const isPanoramic = isSeatPanoramic(seatNumber);
-                              const seatClass = !isAvailable
-                                ? 'occupied'
-                                : isSelected
-                                  ? 'selected'
-                                  : 'available';
+                      {seatLayoutRows.map((rowObj) => {
+                        const renderSeat = (seatNumber: string) => {
+                          const isAvailable =
+                            trip.availableSeats.includes(seatNumber) &&
+                            !trip.occupiedSeats.includes(seatNumber);
+                          const isSelected = selectedSeats.includes(seatNumber);
+                          const isPanoramic = isSeatPanoramic(seatNumber);
+                          const seatClass = !isAvailable
+                            ? 'occupied'
+                            : isSelected
+                              ? 'selected'
+                              : 'available';
 
-                              return (
-                                <button
-                                  key={seatNumber}
-                                  type="button"
-                                  className={['backend-seat', seatClass, isPanoramic ? 'panoramic' : '']
-                                    .filter(Boolean)
-                                    .join(' ')}
-                                  onClick={() => handleSeatClick(seatNumber)}
-                                  disabled={!isAvailable}
-                                  aria-pressed={isSelected}
-                                  aria-label={
-                                    'Seat ' +
-                                    seatNumber +
-                                    (isPanoramic ? ', panoramic' : '') +
-                                    (isAvailable ? ', available' : ', occupied')
-                                  }
-                                >
-                                  {isPanoramic && <span className="backend-seat-star" aria-hidden="true">★</span>}
-                                  <span>{isAvailable ? seatNumber : '✕'}</span>
-                                </button>
-                              );
-                            })}
+                          return (
+                            <button
+                              key={seatNumber}
+                              type="button"
+                              className={['backend-seat', seatClass, isPanoramic ? 'panoramic' : '']
+                                .filter(Boolean)
+                                .join(' ')}
+                              onClick={() => handleSeatClick(seatNumber)}
+                              disabled={!isAvailable}
+                              aria-pressed={isSelected}
+                              aria-label={
+                                'Seat ' +
+                                seatNumber +
+                                (isPanoramic ? ', panoramic' : '') +
+                                (isAvailable ? ', available' : ', occupied')
+                              }
+                            >
+                              {isPanoramic && <span className="backend-seat-star" aria-hidden="true">★</span>}
+                              <span>{isAvailable ? seatNumber : '✕'}</span>
+                            </button>
+                          );
+                        };
+
+                        // Split each row around the aisle: the row number sits where the aisle is,
+                        // between the left and right seat pairs, instead of in a column of its own.
+                        const aisleAt = Math.ceil(rowObj.seats.length / 2);
+                        const leftSeats = rowObj.seats.slice(0, aisleAt);
+                        const rightSeats = rowObj.seats.slice(aisleAt);
+
+                        return (
+                          <div className="backend-seat-row" key={rowObj.rowNum}>
+                            <div className="backend-row-seats">{leftSeats.map(renderSeat)}</div>
+                            <span className="backend-row-number" aria-hidden="true">
+                              {rowObj.rowNum}
+                            </span>
+                            <div className="backend-row-seats">{rightSeats.map(renderSeat)}</div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (
