@@ -6,7 +6,7 @@
 client and API together.
 
 A seeded demo passenger is available for testing:
-- **Email:** `user.1@omnibus.com`
+- **Email:** `petrpavel123@gmail.com`
 - **Password:** `PetrPavel@123`
 
 The demo account is shared, so registering a fresh Passenger is preferable for an isolated booking
