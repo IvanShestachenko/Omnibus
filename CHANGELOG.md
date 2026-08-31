@@ -28,6 +28,32 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.11.1] — 2026-08-31
+
+### Added
+- Opt-in Elasticsearch log aggregation and the Kibana data view/dashboard that reads it, provisioned
+  on startup.
+- SuperAdmin bootstrap: an empty database gets its first SuperAdmin account created automatically
+  instead of requiring a manual seed.
+- Requests are now attributed to the controller that served them, so the aggregated logs can be
+  filtered by endpoint.
+- The demo host is now served over HTTPS.
+
+### Fixed
+- The Reservations page now loads the shared dashboard layout stylesheet it depends on, instead of
+  relying on it having already been fetched by a prior visit to Profile. Landing on `/reservations`
+  directly no longer renders an unstyled, left-aligned page.
+- Unknown API routes now answer `404` instead of `500`.
+- Filebeat aggregation now keys off the ECS fields the services actually emit.
+- The Debezium registration job in CI now outlives its own pipeline timeout instead of racing it.
+
+### Docs
+- Javadoc extended to the security chains, the CDC consumer, payment persistence, trip search,
+  payment completion, and the revocation cache.
+- Author identities canonicalised via `.mailmap`.
+
+---
+
 ## [0.11.0] — 2026-08-29
 
 ### Added
