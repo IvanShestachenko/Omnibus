@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Card, Button } from '../components/common';
 import { useCurrency } from '../context/CurrencyContext';
 import { reservationsApi, type ReservationResponse } from '../api/reservations';
+import './ProfilePage.css';
 import './ReservationsPage.css';
 
 export const ReservationsPage: React.FC = () => {
