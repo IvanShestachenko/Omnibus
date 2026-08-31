@@ -594,14 +594,13 @@
 
 .backend-row-seats {
   display: flex;
-  flex: 1 1 0;
-  min-width: 0;
-  justify-content: flex-end;
   gap: var(--space-sm);
 }
 
-.backend-seat-row .backend-row-seats:last-of-type {
-  justify-content: flex-start;
+.backend-seat-placeholder {
+  width: 52px;
+  min-width: 44px;
+  height: 42px;
 }
 
 .backend-seat {

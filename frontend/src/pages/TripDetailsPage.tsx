@@ -534,6 +534,21 @@ export const TripDetailsPage: React.FC = () => {
   const panoramicSeats = selectedSeats.filter((s) => isSeatPanoramic(s));
   const seatLayoutRows = getSeatLayoutRows();
 
+  // Split each row around the aisle, then pad every row to the widest left/right pair seen
+  // across the whole map. Without this, a row with an uneven seat count (e.g. a merged leftover
+  // seat) gets squeezed into the same half-width as a normal row and overflows it, throwing the
+  // aisle out of alignment for that row alone.
+  const seatRowsSplit = seatLayoutRows.map((rowObj) => {
+    const aisleAt = Math.ceil(rowObj.seats.length / 2);
+    return {
+      rowNum: rowObj.rowNum,
+      leftSeats: rowObj.seats.slice(0, aisleAt),
+      rightSeats: rowObj.seats.slice(aisleAt),
+    };
+  });
+  const maxLeftSeats = Math.max(0, ...seatRowsSplit.map((r) => r.leftSeats.length));
+  const maxRightSeats = Math.max(0, ...seatRowsSplit.map((r) => r.rightSeats.length));
+
   return (
     <div className="trip-details-page">
       {/* Toast Notification area */}
@@ -781,7 +796,7 @@ export const TripDetailsPage: React.FC = () => {
                     </div>
 
                     <div className="backend-seat-rows">
-                      {seatLayoutRows.map((rowObj) => {
+                      {seatRowsSplit.map((rowObj) => {
                         const renderSeat = (seatNumber: string) => {
                           const isAvailable =
                             trip.availableSeats.includes(seatNumber) &&
@@ -817,19 +832,31 @@ export const TripDetailsPage: React.FC = () => {
                           );
                         };
 
-                        // Split each row around the aisle: the row number sits where the aisle is,
-                        // between the left and right seat pairs, instead of in a column of its own.
-                        const aisleAt = Math.ceil(rowObj.seats.length / 2);
-                        const leftSeats = rowObj.seats.slice(0, aisleAt);
-                        const rightSeats = rowObj.seats.slice(aisleAt);
+                        const renderPlaceholder = (key: string) => (
+                          <span key={key} className="backend-seat-placeholder" aria-hidden="true" />
+                        );
+
+                        // Pad each side out to the map's widest left/right pair, keeping real
+                        // seats anchored to the aisle so every row's aisle lines up in a straight
+                        // column regardless of how many seats that particular row actually has.
+                        const leftPadding = maxLeftSeats - rowObj.leftSeats.length;
+                        const rightPadding = maxRightSeats - rowObj.rightSeats.length;
+                        const paddedLeft = [
+                          ...Array.from({ length: leftPadding }, (_, i) => renderPlaceholder(`l-pad-${i}`)),
+                          ...rowObj.leftSeats.map(renderSeat),
+                        ];
+                        const paddedRight = [
+                          ...rowObj.rightSeats.map(renderSeat),
+                          ...Array.from({ length: rightPadding }, (_, i) => renderPlaceholder(`r-pad-${i}`)),
+                        ];
 
                         return (
                           <div className="backend-seat-row" key={rowObj.rowNum}>
-                            <div className="backend-row-seats">{leftSeats.map(renderSeat)}</div>
+                            <div className="backend-row-seats">{paddedLeft}</div>
                             <span className="backend-row-number" aria-hidden="true">
                               {rowObj.rowNum}
                             </span>
-                            <div className="backend-row-seats">{rightSeats.map(renderSeat)}</div>
+                            <div className="backend-row-seats">{paddedRight}</div>
                           </div>
                         );
                       })}
