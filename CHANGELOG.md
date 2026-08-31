@@ -28,6 +28,41 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.12.1] — 2026-09-01
+
+### Fixed
+- The CI `release` job never found a version's notes, so every GitLab Release since the process was
+  introduced was published with the "No CHANGELOG entry" fallback. Inside an awk string literal
+  `\[` collapses to `[`, which turned the header pattern into a character class instead of a
+  literal bracket; the string now escapes the backslash so the regex sees `\[`.
+- The Postman collection could not get past authentication. Both login requests stored
+  `jsonData.token`, but the login response carries `accessToken`, so every token variable held
+  `undefined` and each authenticated request answered `401`. The route folder also sent an admin
+  token to endpoints that require `ROLE_SUPER_ADMIN`, and signed in as an address the demo dataset
+  never creates — administrative accounts come from `ADMIN_BOOTSTRAP_*`, so those credentials are
+  variables now, alongside a SuperAdmin login of their own.
+
+### Added
+- Postman coverage for the endpoints the demonstration actually uses: terminals, trip search, trip
+  details, and available seats as an unauthenticated folder, plus ban and unban — including the
+  check that a ban refuses an already-issued token, which is the revocation projection observable
+  from a client. Trip search computes its date in a pre-request script so the request stays inside
+  the three-month search window whenever it runs.
+
+### Docs
+- The README endpoint tables are grouped by the authority the code requires. Route mutations are
+  `ROLE_SUPER_ADMIN`, creating a reservation needs `ROLE_PASSENGER` or `ROLE_ADMIN`, ownership is
+  enforced inside the handlers rather than by an annotation, and the previously undocumented
+  endpoints — `GET /api/trips`, `/api/routes/popular`, ban/unban, and the internal
+  booking-eligibility call — are listed. The roles table names the four real roles and the
+  `ROLE_SYSTEM` authority used between services.
+- A Specification Coverage section states which specified modules are implemented, which are
+  substituted, and which are absent, with the reasoning: the finished modules are the ones whose
+  difficulty is distributed, while Trip Execution and the notification worker would have been
+  templating over mechanisms that already exist.
+
+---
+
 ## [0.12.0] — 2026-09-01
 
 ### Added
