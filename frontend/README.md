@@ -2,12 +2,16 @@
 
 ## Live Demo
 
-The application is deployed and available at:
-[omnibus-frontend.vercel.app](https://omnibus-frontend.vercel.app/)
+The canonical full-system deployment is available at:
+[omnibus.79.72.58.230.nip.io](https://omnibus.79.72.58.230.nip.io/)
 
-A demo user is available for testing:
-- **Email:** `john.sullivan@kaj.omnibus.example.com`
-- **Password:** `e[MQhlvU+[9o6Qxv`
+A seeded demo passenger is available for testing:
+- **Email:** `user.1@omnibus.com`
+- **Password:** `password123`
+
+A separately hosted frontend must be rebuilt with
+`VITE_API_BASE_URL=https://omnibus.79.72.58.230.nip.io/api`; this URL is compiled into the Vite
+bundle.
 
 ---
 
@@ -28,7 +32,7 @@ A demo user is available for testing:
 
 This project is a bus ticketing platform built around a live, complex search and booking algorithm for trip segments (resolving routes, trips, reservations, and passenger manifests on the backend). The choice of this topic is driven by a personal interest in transport logistics and the non-triviality of implementing a complete, functional booking system.
 
-The backend service was completed during the previous semester's B6B36EAR course. The frontend was developed to serve strictly as a presentation layer. There is no architectural inconsistency: the frontend does not perform business logic or data computations itself, but instead communicates directly with the live Java Spring Boot server and PostgreSQL database, using zero local mock data.
+The backend service was completed during the previous semester's B6B36EAR course. The frontend was developed to serve strictly as a presentation layer. It does not perform business logic or data computations itself: all browser traffic goes through the API Gateway to the live Core Backend or Payment Service, using zero local mock data.
 
 The entire frontend application built within the B0B39KAJ course is located inside the frontend folder.
 

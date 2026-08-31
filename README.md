@@ -5,9 +5,12 @@
 **[https://omnibus.79.72.58.230.nip.io](https://omnibus.79.72.58.230.nip.io)** — the full system,
 client and API together.
 
-A demo user is available for testing:
-- **Email:** `john.sullivan@kaj.omnibus.example.com`
-- **Password:** `e[MQhlvU+[9o6Qxv`
+A seeded demo passenger is available for testing:
+- **Email:** `user.1@omnibus.com`
+- **Password:** `password123`
+
+The demo account is shared, so registering a fresh Passenger is preferable for an isolated booking
+and payment walkthrough.
 
 ### Where this runs
 
@@ -26,11 +29,11 @@ Only 80 and 443 are reachable from the internet; the Gateway, both services, the
 log stack stay on loopback. Deployment details are in
 [docs/DEPLOYMENT-ORACLE.md](docs/DEPLOYMENT-ORACLE.md).
 
-The client is also published to Vercel at
-[omnibus-client.vercel.app](https://omnibus-client.vercel.app/). That deployment serves the client
-only and calls the API above, so its `VITE_API_BASE_URL` must be
-`https://omnibus.79.72.58.230.nip.io/api` — the value is compiled into the bundle at build time, so
-changing it requires a redeploy with the build cache disabled.
+The self-hosted origin above is the canonical demo. A client-only Vercel deployment is possible,
+but it must be built with
+`VITE_API_BASE_URL=https://omnibus.79.72.58.230.nip.io/api`. The value is compiled into the bundle,
+so an older Vercel artifact must be rebuilt with the cache disabled before it can be advertised as
+a working demo.
 
 ![Omnibus Application Interface](frontend/src/assets/screenshots/image_2026-06-20_03-29-51.png)
 
@@ -280,12 +283,14 @@ npm run dev
 The repository's production path builds separate backend, Payment Service, and API Gateway images
 in GitLab CI, tags all Deployments with the exact commit SHA, and applies the manifests in `k8s/`
 to the single-node k3s environment. Traefik exposes only `/api` through the Gateway; the backend
-and Payment Service remain internal ClusterIP services. The frontend pipeline independently lints, audits, and builds the
-Vite client; the live client is hosted on Vercel. Set the required `VITE_API_BASE_URL` Vercel
-project environment variable to the public Gateway API URL (including `/api`). Direct production
-builds fail instead of silently targeting the frontend origin when this value is missing.
-Merge-request CI uses a non-routable `.invalid` URL only to validate the build; set an
-unprotected, environment-scoped GitLab variable if its frontend artifact will be deployed.
+and Payment Service remain internal ClusterIP services. The frontend pipeline independently lints,
+audits, and builds the Vite client. The current public demonstration is deployed separately on
+Oracle Cloud with Docker Compose and Caddy; the k3s manifests expose only `/api` and do not deploy
+the frontend. A separately hosted frontend must set `VITE_API_BASE_URL` to the public Gateway API
+URL, including `/api`. Direct production builds fail instead of silently targeting the frontend
+origin when this value is missing. Merge-request CI uses a non-routable `.invalid` URL only to
+validate the build; set an unprotected, environment-scoped GitLab variable if its frontend artifact
+will be deployed.
 
 The deploy job requires protected GitLab variables for kubeconfig, database credentials, an
 internal service token, both base64-encoded RSA PEM files, the ingress hostname, and the
@@ -559,10 +564,6 @@ Roadmap:
 - **Modular backend core decomposition (DDD):** Decomposing the core backend into distinct modules aligned with Domain-Driven Design (DDD) principles (Booking, Trip Execution, Trip Search, Fleet, Geography & Routing, and Auth & Identity) within a single application codebase while preserving the internal layered structure of each module.
 - **Authorization hardening:** Move the teaching blacklist projection to a durable compacted state model if account identifiers ever become reusable or JWT lifetime exceeds CDC retention.
 - **Event-driven communication:** Utilizing Kafka fat events to minimize callback queries back to the core service.
-- **Centralized logging & observability:** Shipping the existing ECS application logs through
-  Fluent Bit to Elasticsearch and exposing a small Kibana dashboard for trace lookup, rate-limit
-  responses, and CDC/cache events.
-- **Single-instance deployment:** Deploying the entire containerized orchestration loop on a single VM instance within the Oracle Cloud Free Tier.
 
 ---
 
@@ -581,11 +582,10 @@ Kibana is then at http://localhost:5601. The data view and a dashboard are impor
 the `kibana-init` job, so nothing has to be created by hand — open **Omnibus — request overview**
 for response classes over time, failures by service, and the busiest controller methods.
 
-Because the application fields survive collection, a request can be followed across services by
-its `trace.id` — the Gateway, Core, and Payment Service all emit the same value for one request.
-Filtering the dashboard by a single `trace.id` is the quickest way to see one booking travel
-through all three. Traffic can equally be sliced by `event.action`,
-`http.response.status_code`, or `code.function`.
+Because the application fields survive collection, Gateway and Core events can be correlated by
+the Gateway-generated `trace.id`. Payment Service also emits structured logs, but end-to-end trace
+propagation through Payment Service and its internal Core call is not yet implemented. Traffic can
+also be sliced by `event.action`, `http.response.status_code`, or `code.function`.
 
 The dashboard lives in [deploy/kibana/omnibus-dashboard.ndjson](deploy/kibana/omnibus-dashboard.ndjson).
 Edit it in Kibana, export the saved objects over that file, and the next start redeploys it — the

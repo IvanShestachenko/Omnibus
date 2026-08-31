@@ -3,10 +3,12 @@
 > **Semestrální práce z předmětu Enterprisové aplikace (EAR)**
 > **Akademický rok:** 2025/2026
 
-> **Aktuální stav:** Nasaditelná aplikace je modulární monolit Spring Boot s
-> odděleným React klientem, PostgreSQL, verzovaným schématem Flyway a RS256 JWT.
-> Diagramy mikroservis v kořenovém README představují roadmapu, nikoli současný
-> runtime.
+> **Aktuální stav:** Nasaditelný systém tvoří modulární Spring Boot Core,
+> samostatná Payment Service a Spring Cloud API Gateway s odděleným React klientem.
+> PostgreSQL, Redis, Kafka a Debezium zajišťují persistenci, distribuované timeouty,
+> CDC invalidaci cache, asynchronní dokončení plateb a refund outbox. Runtime lze
+> spustit celý přes Docker Compose; k3s manifesty nasazují API a infrastrukturu,
+> zatímco frontend se publikuje samostatně.
 
 ---
 
@@ -22,7 +24,7 @@
 
 ## 🚍 Popis aplikace
 
-**Bus2Holiday** je backendový informační systém pro správu mezinárodní autobusové dopravy, inspirovaný platformou FlixBus. Aplikace poskytuje kompletní REST API pro rezervaci jízdenek, správu autobusů, tras, řidičů a uživatelů.
+**Bus2Holiday** je informační systém pro správu mezinárodní autobusové dopravy, inspirovaný platformou FlixBus. React klient používá jednotné REST API pro vyhledávání spojů, rezervaci a placení jízdenek a pro správu autobusů, tras, řidičů a uživatelů.
 
 ### Hlavní funkcionality
 
@@ -30,7 +32,7 @@
 <tr>
 <td width="33%">
 
-#### 👤 Pro zákazníky (USER)
+#### 👤 Pro zákazníky (PASSENGER)
 - ✅ Registrace a JWT autentizace
 - 🔍 Vyhledávání spojů
 - 🎫 Rezervace jízdenek
@@ -44,7 +46,6 @@
 - 📋 Přehled přidělených jízd
 - 👥 Seznam cestujících
 - ⏰ Správa dostupnosti
-- 🔔 Notifikace změn
 
 </td>
 <td width="33%">
@@ -53,7 +54,6 @@
 - 👥 Správa uživatelů a rolí
 - 🚌 Správa autobusového parku
 - 🗺️ Definice tras a zastávek
-- 📊 Statistiky a tržby
 
 </td>
 </tr>
@@ -64,58 +64,47 @@
 | Kategorie | Technologie | Verze |
 |-----------|-------------|-------|
 | **Framework** | Spring Boot | 3.5.6 |
-| **Databáze** | PostgreSQL | 15+ |
+| **Databáze** | PostgreSQL | 15 |
 | **ORM** | Spring Data JPA / Hibernate | - |
+| **API Gateway** | Spring Cloud Gateway | 2025.0.3 |
 | **Bezpečnost** | Spring Security + RS256 JWT | JJWT 0.12.3 |
 | **Migrace** | Flyway | - |
+| **Distribuované timeouty** | Redis | 7.2 |
+| **Event streaming** | Apache Kafka | 4.1.2 |
+| **Change Data Capture** | Debezium Connect | 3.5.2.Final |
+| **Lokální cache** | Caffeine | Spring Boot managed |
 | **Testování** | JUnit 5 + Testcontainers | - |
 | **Build Tool** | Maven Wrapper | - |
 | **Java** | OpenJDK | 21 (LTS) |
-| **Kontejnerizace** | Docker + Docker Compose | - |
+| **Kontejnerizace / orchestrace** | Docker Compose + k3s/k3d | - |
 | **Frontend** | React / Vite / Node.js | Node `^20.19.0` nebo `>=22.12.0` |
 
 ---
 
 ## 🏗️ Struktura aplikace
 
-Aplikace dodržuje klasickou **vícevrstvou (multi-tier) architekturu** enterprise aplikací:
+Aplikace kombinuje několik nasaditelných komponent. Core si zachovává klasickou
+**vícevrstvou (multi-tier) architekturu**, zatímco Gateway a Payment Service tvoří
+samostatné Spring Boot aplikace:
 
 ```
-bus2holiday/
-├── 🎮 controller/          # REST API endpointy (7 controllerů)
-│   ├── AuthController
-│   ├── BusController
-│   ├── DriverController
-│   ├── ReservationController
-│   ├── RouteController
-│   ├── UserController
-│   └── DebugController
-│
-├── ⚙️ service/             # Business logika (7 služeb)
-│   └── [BusService, DriverService, ReservationService, ...]
-│
-├── 💾 dao/                 # Data Access Objects (11 repositářů)
-│   └── [BusRepository, UserRepository, TripRepository, ...]
-│
-├── 📊 model/               # JPA entity (17 entit)
-│   ├── User, Driver, Bus
-│   ├── Route, RouteStop, Terminal
-│   ├── Trip, Reservation
-│   └── enums/ (UserRole, BusStatus, TripStatus, ...)
-│
-├── 📦 dto/                 # Data Transfer Objects (20 DTO)
-│   └── mapper/            # MapStruct mappery
-│
-├── 🔒 security/            # Bezpečnostní vrstva (7 tříd)
-│   ├── JwtIssuer
-│   ├── JwtVerifier
-│   ├── PemUtils
-│   ├── UserDetailsServiceImpl
-│   └── model/ (UserDetails, LoginStatus)
-│
-├── ⚠️ exception/           # Vlastní výjimky (6 tříd)
-└── 🔧 config/              # Spring konfigurace (3 třídy)
+nss/
+├── src/main/java/...       # modulární Core: controller, service, dao, model, security
+├── payment-service/        # dvoufázová platba, mock provider, refund consumer
+├── gateway/                # routování, CORS, trace ID, JWT a rate limiting
+├── frontend/               # React/Vite SPA
+├── deploy/debezium/        # CDC routování PostgreSQL WAL do Kafka topics
+├── k8s/                    # k3s manifesty, Ingress a HPA
+└── docker-compose.yml      # kompletní lokální a Oracle runtime
 ```
+
+Veškerý externí API provoz vstupuje přes Gateway. `/api/payments/**` směřuje do
+Payment Service a ostatní `/api/**` do Core. Payment Service ověřuje rezervaci
+přímým interním voláním Core se service tokenem. Obě aplikace používají jeden
+PostgreSQL server, ale Payment Service vlastní samostatné schéma `payment_service`.
+Debezium publikuje změny z WAL do Kafka; Core tak potvrzuje dokončené platby a
+Payment Service zpracovává refund commands a uzavření rezervací bez synchronního
+cross-service zápisu.
 
 ### 📐 Datový model - Klíčové vztahy
 
@@ -133,26 +122,26 @@ erDiagram
     USER ||--o| PASSENGER : "JOINED subtype"
 
     USER {
-        uuid id PK
+        bigint id PK
         string email UK
         string password_hash
         string preferred_currency
     }
 
     TRIP {
-        uuid id PK
-        uuid route_id FK
-        uuid bus_id FK
-        uuid driver_id FK
+        bigint id PK
+        bigint route_id FK
+        bigint bus_id FK
+        bigint driver_id FK
         decimal price_koefficient
         timestamp departure_datetime
         enum status
     }
 
     RESERVATION {
-        uuid id PK
-        uuid user_id FK
-        uuid trip_id FK
+        bigint id PK
+        bigint user_id FK
+        bigint trip_id FK
         string booking_reference UK
         decimal total_amount
         enum status
@@ -214,8 +203,12 @@ Vytvořte ignorovaný soubor `.env`:
 POSTGRES_DB=appdb
 POSTGRES_USER=app
 POSTGRES_PASSWORD=nahodne-vygenerovane-heslo
+INTERNAL_SYSTEM_TOKEN=replace-with-at-least-32-random-characters
 JWT_PRIVATE_KEY_FILE=./.local/keys/jwt-private.pem
 JWT_PUBLIC_KEY_FILE=./.local/keys/jwt-public.pem
+COMPOSE_PROFILES=dev
+VITE_API_BASE_URL=http://localhost:8080/api
+SPRING_PROFILES_ACTIVE=demo
 ```
 
 Poté lze spustit celý stack:
@@ -225,9 +218,11 @@ docker compose config
 docker compose up --build
 ```
 
-Compose publikuje backend na `127.0.0.1:8080`, databázi na
-`127.0.0.1:5432` a připojí PEM soubory jako read-only secrets. Privátní
-klíč není uložen v repositáři ani zabalen do JAR/image.
+Ve vývojovém profilu Compose publikuje React klient na `127.0.0.1:5173` a API
+Gateway na `127.0.0.1:8080`. Core (`8081`), Payment Service (`8082`) a Debezium
+Connect (`8083`) mají pouze diagnostické loopback bindingy; databáze je dostupná
+na `127.0.0.1:5432`. PEM soubory se připojují jako read-only secrets. Privátní
+klíč dostává pouze Core a není uložen v repositáři ani zabalen do JAR/image.
 
 **Varianta B - Lokální PostgreSQL:** vytvořte vlastní databázi a uživatele
 s náhodným heslem; údaje předejte aplikaci pouze přes proměnné prostředí.
@@ -243,6 +238,7 @@ export SPRING_DATASOURCE_USERNAME='YOUR_USER'
 export SPRING_DATASOURCE_PASSWORD='YOUR_PASSWORD'
 export JWT_PRIVATE_KEY="file:$PWD/.local/keys/jwt-private.pem"
 export JWT_PUBLIC_KEY="file:$PWD/.local/keys/jwt-public.pem"
+export INTERNAL_SYSTEM_TOKEN='replace-with-at-least-32-random-characters'
 ```
 
 `JWT_PRIVATE_KEY` a `JWT_PUBLIC_KEY` jsou Spring resource locations. Aplikace
@@ -254,7 +250,8 @@ používá RS256; výchozí životnost tokenu je `43200000` ms (12 hodin).
 ./mvnw spring-boot:run
 ```
 
-✅ Aplikace poběží na **http://localhost:8081**
+✅ Samostatně spuštěný Core poběží na **http://localhost:8081**. V kompletním
+Compose stacku používá klient výhradně Gateway na **http://localhost:8080**.
 
 ### 📊 Krok 5: Inicializace testovacích dat
 
@@ -271,13 +268,16 @@ Profil `demo` povolí `data.sql` i `DatabaseSeeder`; v produkci se nesmí použ�
 
 ### 🧪 Krok 6: Testování API
 
+Následující příkazy předpokládají kompletní Compose stack. Při samostatném Maven
+startu Core nahraďte port Gateway `8080` přímým diagnostickým portem `8081`.
+
 **Přihlášení (získání JWT tokenu):**
 
 ```bash
-curl -X POST http://localhost:8081/api/auth/login \
+curl -X POST http://localhost:8080/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{
-    "email": "admin@bus2holiday.com",
+    "email": "user.1@omnibus.com",
     "password": "password123"
   }'
 ```
@@ -287,14 +287,20 @@ curl -X POST http://localhost:8081/api/auth/login \
 {
   "accessToken": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
   "tokenType": "Bearer",
-  "expiresIn": 43200000
+  "user": {
+    "email": "user.1@omnibus.com",
+    "role": "Passenger"
+  }
 }
 ```
 
-**Příklad - seznam autobusů:**
+Odpověď je zde zkrácena; objekt `user` obsahuje také ID, jméno, kontaktní údaje,
+preferovanou měnu, zemi a avatar.
+
+**Příklad - vlastní rezervace:**
 
 ```bash
-curl -X GET http://localhost:8081/api/buses \
+curl -X GET http://localhost:8080/api/reservations \
   -H "Authorization: Bearer <your-token>"
 ```
 
@@ -332,7 +338,6 @@ docker compose up --build
 - ✔️ Výborná integrace všech Spring modulů
 - ✔️ Auto-konfigurace šetří čas
 - ✔️ Spring Boot Actuator pro monitoring
-- ✔️ Virtual Threads (Java 21) pro lepší škálovatelnost
 
 **Nevýhody:**
 - ⚠️ Novější verze → méně řešení na StackOverflow
@@ -343,9 +348,9 @@ docker compose up --build
 
 #### ✅ JWT autentizace (io.jsonwebtoken)
 
-Implementace používá RS256: backend podepisuje externě připojeným privátním
-RSA klíčem, ověřuje odpovídajícím veřejným klíčem a standardně vydává tokeny na
-12 hodin.
+Implementace používá RS256: Core podepisuje token externě připojeným privátním
+RSA klíčem a standardně jej vydává na 12 hodin. Core, Gateway a Payment Service
+ověřují odpovídajícím veřejným klíčem; privátní klíč ostatní služby nedostávají.
 
 **Výhody:**
 - ✔️ Stateless autentizace (snadná škálovatelnost)
@@ -357,7 +362,8 @@ RSA klíčem, ověřuje odpovídajícím veřejným klíčem a standardně vydá
 - ⚠️ Složitější revokace tokenů
 - ⚠️ Kompromitace privátního klíče vyžaduje rotaci páru a zneplatnění tokenů
 
-**Zkušenost:** Implementace JWT filtru byla náročnější, než jsem čekal - musel jsem řešit správné pořadí Security filter chain.
+**Zkušenost:** Implementace autentizace byla náročnější, než jsem čekal - bylo
+nutné sladit samostatné security chains v Gateway, Core a Payment Service.
 
 #### ✅ Spring Data JPA + Hibernate
 
@@ -482,7 +488,7 @@ Hibernate, ale aktuálně neověřuje produkční Flyway řetězec.
 |---|-------|-------|
 | 1 | **DTO pattern všude** | Nezávislost API na databázi |
 | 2 | **MapStruct dříve** | Automatické mapování entit ↔ DTO |
-| 3 | **Global Exception Handler** | `@ControllerAdvice` pro konzistentní errors |
+| 3 | **Sjednotit error envelope** | Gateway, Core a Payment Service dnes vracejí různé formáty chyb |
 | 4 | **OpenAPI/Swagger** | Automatická dokumentace API |
 | 5 | **Liquibase místo Flyway** | Lepší podpora rollbacků |
 | 6 | **Auditing** | `@CreatedBy`, `@LastModifiedBy` |
@@ -497,8 +503,21 @@ Hibernate, ale aktuálně neověřuje produkční Flyway řetězec.
 
 ---
 
+## 🧭 Závěr
+
+Bus2Holiday dnes demonstruje kompletní rezervační vertikálu od React klienta přes
+Gateway a modulární Core až po samostatnou Payment Service. Distribuované části
+nejsou pouze diagramem: Redis koordinuje timeouty rezervací a Debezium s Kafka
+zajišťují invalidaci cache, dokončení plateb a kompenzační refund flow.
+
+Nasazení zůstává záměrně výukové. Platební provider je deterministický mock a
+Compose i k3s používají single-node PostgreSQL, Redis a Kafka bez vysoké
+dostupnosti. Pro reálný provoz by bylo nutné doplnit skutečný payment sandbox,
+webhook/reconciliation procesy, monitoring consumer lag, síťové politiky a
+zálohovací strategii.
+
+---
+
 ## Autoři
 - Mykhailo Plokhin
 - Ivan Shestachenko
-
-</div>

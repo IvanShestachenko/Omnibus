@@ -25,12 +25,13 @@ and a second A1 instance cannot be created alongside it.
 
 ## Network exposure
 
-Only port 80 is published to the internet. Everything else listens on loopback and is reachable
-only through an SSH tunnel.
+Only ports 80 and 443 are published to the internet. Everything else listens on loopback and is
+reachable only through an SSH tunnel.
 
 | Port | Service | Bound to |
 |---|---|---|
-| 80 | `web` — Caddy: static client + `/api` proxy | `0.0.0.0` |
+| 80 | `web` — Caddy: plain-HTTP fallback, static client + `/api` proxy | `0.0.0.0` |
+| 443 | `web` — Caddy: HTTPS static client + `/api` proxy | `0.0.0.0` |
 | 8080 | `gateway` | `127.0.0.1` |
 | 8081 | `app` — Core Backend | `127.0.0.1` |
 | 8082 | `payment-service` | `127.0.0.1` |
@@ -46,7 +47,7 @@ Traffic has to pass **both** an Oracle-side and an OS-side filter. The Oracle Co
 the first, which makes the second an easy thing to miss.
 
 1. **Security List / NSG** — Console → Networking → Virtual cloud networks → VCN → Security →
-   Security Lists. Ingress rule: source `0.0.0.0/0`, TCP, destination port 80.
+   Security Lists. Add TCP ingress rules from `0.0.0.0/0` for destination ports 80 and 443.
 2. **`iptables` on the instance** — not visible anywhere in the Console.
 
 Ubuntu images on Oracle ship with a restrictive chain that ends in a catch-all `REJECT`. Rules
@@ -54,7 +55,8 @@ appended with `iptables -A` land *after* that REJECT and never match, which look
 correctly opened port until something actually tries to connect. Insert before the REJECT instead:
 
 ```bash
-sudo iptables -I INPUT 5 -p tcp -m state --state NEW -m tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT 5 -p tcp -m state --state NEW \
+  -m multiport --dports 80,443 -j ACCEPT
 ```
 
 Then persist, or the rule is lost on reboot:
@@ -87,13 +89,15 @@ COMPOSE_PROFILES=prod
 VITE_API_BASE_URL=/api
 WEB_BIND_ADDRESS=0.0.0.0
 WEB_PORT=80
+WEB_TLS_PORT=443
+PUBLIC_HOSTNAME=omnibus.79.72.58.230.nip.io
 GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS=1
-CORS_ALLOWED_ORIGINS=http://localhost:*,https://*.vercel.app,http://<public-ip>
+CORS_ALLOWED_ORIGINS=http://localhost:*,https://*.vercel.app,http://79.72.58.230,https://omnibus.79.72.58.230.nip.io
 POSTGRES_PORT=55432
 SPRING_PROFILES_ACTIVE=demo
 ```
 
-Three of these are load-bearing and worth understanding before changing them:
+Four of these are load-bearing and worth understanding before changing them:
 
 - **`CORS_ALLOWED_ORIGINS` must contain the public host.** Serving the client and the API from one
   origin removes the browser's cross-origin checks but not Spring's: the CORS filters validate the
@@ -102,6 +106,9 @@ Three of these are load-bearing and worth understanding before changing them:
   shows up as working page loads with failing registration and login.
 - **`GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS=1`** — behind Caddy every request otherwise appears to
   come from Caddy's container IP, and all clients would share one rate-limit bucket.
+- **`PUBLIC_HOSTNAME` enables automatic HTTPS.** Caddy obtains and renews the Let's Encrypt
+  certificate for this hostname and stores it in the persistent `caddy_data` volume. A bare IP
+  cannot receive a publicly trusted certificate.
 - **`WEB_BIND_ADDRESS=0.0.0.0`** — the only service that may leave loopback.
 
 Secrets (`POSTGRES_PASSWORD`, `INTERNAL_SYSTEM_TOKEN`) and the JWT keypair under `.local/keys/` are

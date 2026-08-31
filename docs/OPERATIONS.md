@@ -1,9 +1,10 @@
 # Operations Guide
 
 This document is the source of truth for local runtime configuration and the GitLab/k3s
-deployment. The application is a Spring Boot modular monolith with a separately built React
-client, PostgreSQL 15, one teaching Redis instance, one teaching Kafka broker, Debezium Connect,
-and per-pod Caffeine caches.
+deployment. The deployable system combines a modular Spring Boot Core, a separate Payment Service,
+a Spring Cloud API Gateway, and a separately built React client. PostgreSQL 15, one teaching Redis
+instance, one teaching Kafka broker, Debezium Connect, and per-pod Caffeine caches support those
+application components.
 
 ## Required runtime configuration
 
@@ -264,9 +265,12 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server kafka:9092 \
   --topic omnibus.reservation-timeout-retry \
   --from-beginning
-curl --fail --silent http://localhost:8080/actuator/health/reservationTimeout | jq
+curl --fail --silent http://localhost:8081/actuator/health/reservationTimeout | jq
 curl --fail --silent http://localhost:8082/actuator/health/reservationClosures | jq
 ```
+
+`reservationTimeout` is a Core health component, so the diagnostic deliberately uses Core's
+loopback port `8081`; the Gateway on `8080` does not proxy application Actuator endpoints.
 
 ## Payment completion CDC flow
 
@@ -440,8 +444,11 @@ docker compose logs --no-log-prefix app | jq -c \
   'select(.event.action == "payment_reservation_confirmed" or .event.action == "payment_refund_required")'
 docker compose exec postgres sh -c \
   'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT payment_id, reservation_id, outcome, reason, processed_at FROM payment_completion_receipt ORDER BY processed_at DESC LIMIT 20"'
-curl --fail --silent http://localhost:8080/actuator/health/paymentCdc | jq
+curl --fail --silent http://localhost:8081/actuator/health/paymentCdc | jq
 ```
+
+`paymentCdc` is likewise a Core health component and therefore uses the direct `8081` diagnostic
+binding rather than the Gateway.
 
 ## Local Maven and frontend
 
