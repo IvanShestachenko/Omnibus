@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "bus2holiday-api-collection",
 		"name": "Bus2Holiday API",
-		"description": "API collection for Bus2Holiday enterprise bus transportation system. Contains test scenarios for CRUD operations, authentication, and business logic.",
+		"description": "API collection for the Omnibus enterprise bus transportation system. Run the folders in order: Scenario 0 needs no token, Scenario 1 fills the token variables the rest of the collection uses.\n\nThe demo dataset (SPRING_PROFILES_ACTIVE=demo) seeds passengers as user.1@omnibus.com onwards with the password password123, and no administrator at all - administrative accounts come from ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD, so fill adminEmail/adminPassword and superAdminEmail/superAdminPassword with the credentials that database was bootstrapped with.\n\nRoutes and route stops require ROLE_SUPER_ADMIN; every other administrative endpoint accepts ROLE_ADMIN, which a SuperAdmin also holds through the role hierarchy.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"variable": [
@@ -55,9 +55,218 @@
 			"key": "tripId",
 			"value": "",
 			"type": "string"
+		},
+		{
+			"key": "superAdminToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "adminEmail",
+			"value": "admin@your-domain.example",
+			"type": "string"
+		},
+		{
+			"key": "adminPassword",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "superAdminEmail",
+			"value": "admin@your-domain.example",
+			"type": "string"
+		},
+		{
+			"key": "superAdminPassword",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "terminalId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "searchDate",
+			"value": "",
+			"type": "string"
 		}
 	],
 	"item": [
+		{
+			"name": "Scenario 0: Public Catalogue and Search",
+			"description": "Everything here answers without a token. Run it before Scenario 1 to fill tripId.",
+			"item": [
+				{
+					"name": "0.1 Get All Terminals",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/terminals",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"terminals"
+							]
+						},
+						"description": "Public. The client caches this list in localStorage for 24 hours and filters it locally while typing."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Terminals returned without a token', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"var terminals = pm.response.json();",
+									"if (terminals.length > 0) {",
+									"    pm.collectionVariables.set('terminalId', terminals[0].id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				},
+				{
+					"name": "0.2 Search Trips",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/trips/search?fromCity=Prague&toCity=Brno&date={{searchDate}}&passengers=1",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"trips",
+								"search"
+							],
+							"query": [
+								{
+									"key": "fromCity",
+									"value": "Prague"
+								},
+								{
+									"key": "toCity",
+									"value": "Brno"
+								},
+								{
+									"key": "date",
+									"value": "{{searchDate}}"
+								},
+								{
+									"key": "passengers",
+									"value": "1"
+								}
+							]
+						},
+						"description": "Public. date is the only required parameter; origin and destination may be given as a city or as a terminal id (fromTerminalId / toTerminalId). Responses are cached per pod for 30 seconds and dropped by the CDC invalidation topic when a relevant row changes."
+					},
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"// Search is limited to three months ahead; a week out is always inside that window.",
+									"var target = new Date();",
+									"target.setDate(target.getDate() + 7);",
+									"pm.collectionVariables.set('searchDate', target.toISOString().slice(0, 10));"
+								],
+								"type": "text/javascript"
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Search succeeds without a token', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"var trips = pm.response.json();",
+									"if (trips.length > 0) {",
+									"    pm.collectionVariables.set('tripId', trips[0].id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				},
+				{
+					"name": "0.3 Get Trip by ID",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/trips/{{tripId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"trips",
+								"%7B%7BtripId%7D%7D"
+							]
+						},
+						"description": "Public. Run 0.2 first so tripId is set."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Trip details returned', function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				},
+				{
+					"name": "0.4 Get Available Seats",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/trips/{{tripId}}/available-seats",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"trips",
+								"%7B%7BtripId%7D%7D",
+								"available-seats"
+							]
+						},
+						"description": "Public. Resolved from the segment-occupancy query, not from a stored counter."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Seat count returned', function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				}
+			]
+		},
 		{
 			"name": "Scenario 1: Authentication Flow",
 			"description": "Test registration, login, and token management",
@@ -91,8 +300,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/register",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "register"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"register"
+							]
 						}
 					}
 				},
@@ -112,7 +327,7 @@
 									"    pm.expect(jsonData.accessToken).to.not.be.empty;",
 									"});",
 									"",
-									"pm.collectionVariables.set('userToken', jsonData.token);",
+									"pm.collectionVariables.set('userToken', jsonData.accessToken);",
 									"pm.collectionVariables.set('userId', jsonData.userId);"
 								],
 								"type": "text/javascript"
@@ -133,8 +348,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
 						}
 					}
 				},
@@ -150,7 +371,7 @@
 									"});",
 									"",
 									"var jsonData = pm.response.json();",
-									"pm.collectionVariables.set('adminToken', jsonData.token);"
+									"pm.collectionVariables.set('adminToken', jsonData.accessToken);"
 								],
 								"type": "text/javascript"
 							}
@@ -166,17 +387,68 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n    \"email\": \"admin@bus2holiday.com\",\n    \"password\": \"admin123\"\n}"
+							"raw": "{\n    \"email\": \"{{adminEmail}}\",\n    \"password\": \"{{adminPassword}}\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
-						}
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
+						},
+						"description": "The demo dataset seeds no administrator; use the credentials the database was bootstrapped with."
 					}
 				},
 				{
-					"name": "1.4 Get Current User (Me)",
+					"name": "1.4 Login as SuperAdmin",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/auth/login",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"email\": \"{{superAdminEmail}}\",\n    \"password\": \"{{superAdminPassword}}\"\n}"
+						},
+						"description": "Needed for Scenario 3. SUPER_ADMIN inherits every ADMIN authority, so this token also works wherever adminToken does."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('SuperAdmin login successful', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"var jsonData = pm.response.json();",
+									"pm.collectionVariables.set('superAdminToken', jsonData.accessToken);"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				},
+				{
+					"name": "1.5 Get Current User (Me)",
 					"event": [
 						{
 							"listen": "test",
@@ -205,13 +477,19 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/users/me",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "me"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"me"
+							]
 						}
 					}
 				},
 				{
-					"name": "1.5 Access Denied Without Token",
+					"name": "1.6 Access Denied Without Token",
 					"event": [
 						{
 							"listen": "test",
@@ -230,8 +508,14 @@
 						"header": [],
 						"url": {
 							"raw": "{{baseUrl}}/api/users/me",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "me"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"me"
+							]
 						}
 					}
 				}
@@ -277,8 +561,13 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buses",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buses"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buses"
+							]
 						}
 					}
 				},
@@ -312,8 +601,13 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/buses",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buses"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buses"
+							]
 						}
 					}
 				},
@@ -342,8 +636,14 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/buses/{{busId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buses", "{{busId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buses",
+								"{{busId}}"
+							]
 						}
 					}
 				},
@@ -380,8 +680,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buses/{{busId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buses", "{{busId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buses",
+								"{{busId}}"
+							]
 						}
 					}
 				},
@@ -418,8 +724,15 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buses/{{busId}}/status",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buses", "{{busId}}", "status"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buses",
+								"{{busId}}",
+								"status"
+							]
 						}
 					}
 				},
@@ -456,19 +769,24 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/buses",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "buses"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"buses"
+							]
 						}
 					}
 				}
 			]
 		},
 		{
-			"name": "Scenario 3: Admin CRUD - Routes",
-			"description": "Test CRUD operations on routes with stops",
+			"name": "Scenario 3: SuperAdmin CRUD - Routes",
+			"description": "Route and route-stop mutations require ROLE_SUPER_ADMIN. An admin token gets 403 here.",
 			"item": [
 				{
-					"name": "3.1 Create Route (Admin)",
+					"name": "3.1 Create Route (SuperAdmin)",
 					"event": [
 						{
 							"listen": "test",
@@ -490,7 +808,7 @@
 						"header": [
 							{
 								"key": "Authorization",
-								"value": "Bearer {{adminToken}}"
+								"value": "Bearer {{superAdminToken}}"
 							},
 							{
 								"key": "Content-Type",
@@ -503,8 +821,13 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/routes",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "routes"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"routes"
+							]
 						}
 					}
 				},
@@ -528,13 +851,18 @@
 						"header": [
 							{
 								"key": "Authorization",
-								"value": "Bearer {{userToken}}"
+								"value": "Bearer {{superAdminToken}}"
 							}
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/routes",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "routes"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"routes"
+							]
 						}
 					}
 				},
@@ -558,7 +886,7 @@
 						"header": [
 							{
 								"key": "Authorization",
-								"value": "Bearer {{adminToken}}"
+								"value": "Bearer {{superAdminToken}}"
 							},
 							{
 								"key": "Content-Type",
@@ -571,13 +899,20 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/routes/{{routeId}}/stops",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "routes", "{{routeId}}", "stops"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"routes",
+								"{{routeId}}",
+								"stops"
+							]
 						}
 					}
 				},
 				{
-					"name": "3.4 Update Route (Admin)",
+					"name": "3.4 Update Route (SuperAdmin)",
 					"event": [
 						{
 							"listen": "test",
@@ -596,7 +931,7 @@
 						"header": [
 							{
 								"key": "Authorization",
-								"value": "Bearer {{adminToken}}"
+								"value": "Bearer {{superAdminToken}}"
 							},
 							{
 								"key": "Content-Type",
@@ -609,13 +944,19 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/routes/{{routeId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "routes", "{{routeId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"routes",
+								"{{routeId}}"
+							]
 						}
 					}
 				},
 				{
-					"name": "3.5 Delete Route (Admin)",
+					"name": "3.5 Delete Route (SuperAdmin)",
 					"event": [
 						{
 							"listen": "test",
@@ -634,13 +975,19 @@
 						"header": [
 							{
 								"key": "Authorization",
-								"value": "Bearer {{adminToken}}"
+								"value": "Bearer {{superAdminToken}}"
 							}
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/routes/{{routeId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "routes", "{{routeId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"routes",
+								"{{routeId}}"
+							]
 						}
 					}
 				}
@@ -694,8 +1041,13 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/reservations",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "reservations"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"reservations"
+							]
 						}
 					}
 				},
@@ -729,8 +1081,13 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/reservations",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "reservations"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"reservations"
+							]
 						}
 					}
 				},
@@ -765,8 +1122,14 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/reservations/{{reservationId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "reservations", "{{reservationId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"reservations",
+								"{{reservationId}}"
+							]
 						}
 					}
 				},
@@ -810,8 +1173,13 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/payments",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "payments"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"payments"
+							]
 						}
 					}
 				},
@@ -852,8 +1220,14 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/payments/confirm",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "payments", "confirm"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"payments",
+								"confirm"
+							]
 						}
 					}
 				},
@@ -882,8 +1256,14 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/reservations/{{reservationId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "reservations", "{{reservationId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"reservations",
+								"{{reservationId}}"
+							]
 						}
 					}
 				},
@@ -920,8 +1300,13 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/reservations",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "reservations"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"reservations"
+							]
 						}
 					}
 				}
@@ -961,8 +1346,13 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/users",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users"
+							]
 						}
 					}
 				},
@@ -991,8 +1381,13 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/users",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users"
+							]
 						}
 					}
 				},
@@ -1029,13 +1424,131 @@
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/users/{{userId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "{{userId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"{{userId}}"
+							]
 						}
 					}
 				},
 				{
-					"name": "5.4 Delete User (Admin)",
+					"name": "5.4 Ban User (Admin)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/users/{{userId}}/ban",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"%7B%7BuserId%7D%7D",
+								"ban"
+							]
+						},
+						"description": "The ban reaches every backend replica through the CDC revocation projection, so the account loses access without waiting for its JWT to expire."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('User banned', function () {",
+									"    pm.response.to.have.status(204);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				},
+				{
+					"name": "5.5 Banned User Is Rejected",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{userToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/users/me",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"me"
+							]
+						},
+						"description": "The same token that worked in Scenario 1 is refused now, without the token itself having changed."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Banned account is refused', function () {",
+									"    pm.response.to.have.status(401);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				},
+				{
+					"name": "5.6 Unban User (Admin)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/users/{{userId}}/unban",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"%7B%7BuserId%7D%7D",
+								"unban"
+							]
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Ban lifted', function () {",
+									"    pm.response.to.have.status(204);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					]
+				},
+				{
+					"name": "5.7 Delete User (Admin)",
 					"event": [
 						{
 							"listen": "test",
@@ -1059,8 +1572,14 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/users/{{userId}}",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "users", "{{userId}}"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"users",
+								"{{userId}}"
+							]
 						}
 					}
 				}
@@ -1095,8 +1614,13 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/drivers",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "drivers"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"drivers"
+							]
 						}
 					}
 				},
@@ -1125,8 +1649,15 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/drivers/1/trips",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "drivers", "1", "trips"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"drivers",
+								"1",
+								"trips"
+							]
 						}
 					}
 				},
@@ -1155,8 +1686,15 @@
 						],
 						"url": {
 							"raw": "{{baseUrl}}/api/drivers/me/trips",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "drivers", "me", "trips"]
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"drivers",
+								"me",
+								"trips"
+							]
 						}
 					}
 				}
