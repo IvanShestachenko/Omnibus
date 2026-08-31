@@ -246,11 +246,10 @@ export const TripDetailsPage: React.FC = () => {
       });
     }
 
-    // Fold a lone leftover seat into the previous row instead of showing an orphan
-    // single-seat row at the back of the bus.
-    if (rowsList.length > 1 && rowsList[rowsList.length - 1].seats.length === 1) {
-      const strandedSeat = rowsList.pop()!.seats[0];
-      rowsList[rowsList.length - 1].seats.push(strandedSeat);
+    // Drop an incomplete trailing row instead of showing a lopsided or orphan row at the
+    // back of the bus — every row the map renders has a full, even seat count either way.
+    if (rowsList.length > 0 && rowsList[rowsList.length - 1].seats.length < seatsPerRow) {
+      rowsList.pop();
     }
 
     return rowsList;
