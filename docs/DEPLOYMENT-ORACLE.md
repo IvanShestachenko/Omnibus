@@ -146,11 +146,17 @@ transactions for roughly three minutes after the backend already reports healthy
 during that window and `debezium-init` waits it out. This is expected on a first boot with an empty
 volume; the connector reaches `RUNNING` on its own once seeding commits.
 
-**No HTTPS.** The instance is reached by IP, and a certificate authority will not issue for a bare
-address. Credentials and JWTs therefore travel in clear text, which is acceptable for a
-demonstration host and not for anything else. Pointing a domain at the instance is enough to fix
-this — Caddy is already in the request path and obtains certificates automatically once it is
-given a hostname.
+**HTTPS depends on the hostname, not the IP.** Reached by bare IP the host still answers over plain
+HTTP, because no certificate authority will issue for an address. Set `PUBLIC_HOSTNAME` and Caddy
+obtains a Let's Encrypt certificate for it automatically; the deployment uses
+`omnibus.79.72.58.230.nip.io`, since nip.io resolves `<anything>.<ip>.nip.io` to that IP and costs
+nothing. Whatever is set there must also appear in `CORS_ALLOWED_ORIGINS` with the `https://`
+scheme, or Spring answers the client's requests with 403.
+
+The plain-HTTP site on `:80` is kept deliberately as a fallback, so a failed issuance degrades to
+the previous behaviour instead of taking the demonstration down. Certificates live in the
+`caddy_data` volume rather than tmpfs: Let's Encrypt rate-limits duplicate issuance, and a restart
+would otherwise re-request on every boot.
 
 **No container memory limits.** The Core Backend's JVM runs with `MaxRAMPercentage=75` against the
 host's full 24 GB and has been observed holding roughly 9.7 GB. It is not close to exhausting the

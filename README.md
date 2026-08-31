@@ -2,12 +2,35 @@
 
 ## Live Demo
 
-The application is deployed and available at:
-[https://omnibus-client.vercel.app](https://omnibus-client.vercel.app/)
+**[https://omnibus.79.72.58.230.nip.io](https://omnibus.79.72.58.230.nip.io)** — the full system,
+client and API together.
 
 A demo user is available for testing:
 - **Email:** `john.sullivan@kaj.omnibus.example.com`
 - **Password:** `e[MQhlvU+[9o6Qxv`
+
+### Where this runs
+
+Oracle Cloud Infrastructure, `VM.Standard.A1.Flex` — an Ampere ARM64 instance (4 OCPU, 24 GB) on
+the Always Free tier, in `eu-madrid-1`, running Ubuntu 22.04. Every part of the system is on that
+one host under Docker Compose: the built React client, Caddy, the API Gateway, the Core Backend,
+the Payment Service, PostgreSQL, Redis, Kafka, and Debezium.
+
+Caddy serves the client and reverse-proxies `/api` to the Gateway, so the browser talks to a single
+origin and no cross-origin request is involved. It also holds a Let's Encrypt certificate: the
+hostname comes from [nip.io](https://nip.io), which resolves `<anything>.<ip>.nip.io` to that IP,
+giving the instance a certifiable name without owning a domain — a certificate cannot be issued for
+a bare address.
+
+Only 80 and 443 are reachable from the internet; the Gateway, both services, the database, and the
+log stack stay on loopback. Deployment details are in
+[docs/DEPLOYMENT-ORACLE.md](docs/DEPLOYMENT-ORACLE.md).
+
+The client is also published to Vercel at
+[omnibus-client.vercel.app](https://omnibus-client.vercel.app/). That deployment serves the client
+only and calls the API above, so its `VITE_API_BASE_URL` must be
+`https://omnibus.79.72.58.230.nip.io/api` — the value is compiled into the bundle at build time, so
+changing it requires a redeploy with the build cache disabled.
 
 ![Omnibus Application Interface](frontend/src/assets/screenshots/image_2026-06-20_03-29-51.png)
 
