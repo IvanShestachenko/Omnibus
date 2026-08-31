@@ -386,7 +386,7 @@ release:
     - |
       set -eu
       awk -v ver="${CI_COMMIT_TAG#v}" '
-        $0 ~ "^## \[" ver "\]" { collecting = 1; next }
+        $0 ~ "^## \\[" ver "\\]" { collecting = 1; next }
         collecting && /^## \[/ { exit }
         collecting { print }
       ' CHANGELOG.md >release-notes.md
