@@ -190,68 +190,36 @@ export const TripDetailsPage: React.FC = () => {
     });
   };
 
-  // Build the visual layout from backend-provided seat identifiers and bus metadata.
+  // Seat layout calculation parameters
+  // coach contains 14 rows, 53 seats, WC on row 6 right, exit stairs on row 7 right
   const getSeatLayoutRows = () => {
-    if (!trip) return [];
-
-    const seatNumbers = Array.from(
-      new Set([...trip.availableSeats, ...trip.occupiedSeats].filter(Boolean))
-    ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-
-    if (seatNumbers.length === 0) return [];
-
-    const letteredSeats = seatNumbers.map((seatNumber) => {
-      const match = seatNumber.match(/^(\d+)([A-Za-z]+)$/);
-      return match ? { rowNumber: match[1], seatNumber } : null;
-    });
-
-    if (letteredSeats.every((seat) => seat !== null)) {
-      const groupedRows = new Map<string, string[]>();
-      letteredSeats.forEach((seat) => {
-        const rowSeats = groupedRows.get(seat.rowNumber) || [];
-        rowSeats.push(seat.seatNumber);
-        groupedRows.set(seat.rowNumber, rowSeats);
-      });
-
-      return Array.from(groupedRows.entries())
-        .sort(([rowA], [rowB]) => Number(rowA) - Number(rowB))
-        .map(([rowNum, seats]) => ({ rowNum, seats }));
+    const rowsList = [];
+    let seatNumberCounter = 1;
+    for (let r = 1; r <= 14; r++) {
+      const rowSeats = [];
+      if (r === 14) {
+        // Rear row spans 5 seats
+        for (let c = 1; c <= 5; c++) {
+          rowSeats.push({ type: 'seat', number: String(seatNumberCounter++) });
+        }
+      } else {
+        // Columns 1 & 2 (Left)
+        rowSeats.push({ type: 'seat', number: String(seatNumberCounter++) });
+        rowSeats.push({ type: 'seat', number: String(seatNumberCounter++) });
+        // Columns 3 & 4 (Right)
+        if (r === 6) {
+          rowSeats.push({ type: 'wc' });
+          rowSeats.push({ type: 'wc' });
+        } else if (r === 7) {
+          rowSeats.push({ type: 'stairs' });
+          rowSeats.push({ type: 'stairs' });
+        } else {
+          rowSeats.push({ type: 'seat', number: String(seatNumberCounter++) });
+          rowSeats.push({ type: 'seat', number: String(seatNumberCounter++) });
+        }
+      }
+      rowsList.push({ rowNum: r, seats: rowSeats });
     }
-
-    let configuredRows = 0;
-    let configuredSeatsPerRow = 0;
-    try {
-      const layout = JSON.parse(trip.seatLayout) as {
-        rows?: unknown;
-        seatsPerRow?: unknown;
-      };
-      const rows = Number(layout?.rows);
-      const seatsPerRow = Number(layout?.seatsPerRow);
-      configuredRows = Number.isInteger(rows) && rows > 0 ? rows : 0;
-      configuredSeatsPerRow =
-        Number.isInteger(seatsPerRow) && seatsPerRow > 0 ? seatsPerRow : 0;
-    } catch {
-      // The seat identifiers still provide a safe fallback when metadata is malformed.
-    }
-
-    const seatsPerRow =
-      configuredSeatsPerRow ||
-      (configuredRows ? Math.ceil(seatNumbers.length / configuredRows) : Math.min(4, seatNumbers.length));
-    const rowsList: Array<{ rowNum: string; seats: string[] }> = [];
-
-    for (let index = 0; index < seatNumbers.length; index += seatsPerRow) {
-      rowsList.push({
-        rowNum: String(rowsList.length + 1),
-        seats: seatNumbers.slice(index, index + seatsPerRow),
-      });
-    }
-
-    // Drop an incomplete trailing row instead of showing a lopsided or orphan row at the
-    // back of the bus — every row the map renders has a full, even seat count either way.
-    if (rowsList.length > 0 && rowsList[rowsList.length - 1].seats.length < seatsPerRow) {
-      rowsList.pop();
-    }
-
     return rowsList;
   };
 
@@ -282,11 +250,8 @@ export const TripDetailsPage: React.FC = () => {
   };
 
   // Toggle seat selections and link them to passengers in order without StrictMode duplication
-  const handleSeatClick = (seatNo: string) => {
-    if (
-      !trip?.availableSeats.includes(seatNo) ||
-      trip.occupiedSeats.includes(seatNo)
-    ) return;
+  const handleSeatClick = (seatNo: string, isAvailable: boolean) => {
+    if (!isAvailable) return;
 
     const isAlreadySelected = selectedSeats.includes(seatNo);
     if (isAlreadySelected) {
@@ -531,22 +496,6 @@ export const TripDetailsPage: React.FC = () => {
 
   const standardSeats = selectedSeats.filter((s) => !isSeatPanoramic(s));
   const panoramicSeats = selectedSeats.filter((s) => isSeatPanoramic(s));
-  const seatLayoutRows = getSeatLayoutRows();
-
-  // Split each row around the aisle, then pad every row to the widest left/right pair seen
-  // across the whole map. Without this, a row with an uneven seat count (e.g. a merged leftover
-  // seat) gets squeezed into the same half-width as a normal row and overflows it, throwing the
-  // aisle out of alignment for that row alone.
-  const seatRowsSplit = seatLayoutRows.map((rowObj) => {
-    const aisleAt = Math.ceil(rowObj.seats.length / 2);
-    return {
-      rowNum: rowObj.rowNum,
-      leftSeats: rowObj.seats.slice(0, aisleAt),
-      rightSeats: rowObj.seats.slice(aisleAt),
-    };
-  });
-  const maxLeftSeats = Math.max(0, ...seatRowsSplit.map((r) => r.leftSeats.length));
-  const maxRightSeats = Math.max(0, ...seatRowsSplit.map((r) => r.rightSeats.length));
 
   return (
     <div className="trip-details-page">
@@ -787,83 +736,168 @@ export const TripDetailsPage: React.FC = () => {
               </div>
 
               <div className="seat-map-scroll-area">
-                {seatLayoutRows.length > 0 ? (
-                  <div className="backend-seat-map" aria-label="Bus seat map">
-                    <div className="bus-cockpit" aria-hidden="true">
-                      <span className="steering-wheel" />
-                      <span>Front</span>
-                    </div>
+                {/* SVG interactive layout (Resized: 360 width) */}
+                <svg className="bus-svg-container" width="360" height="980" viewBox="0 0 360 980">
+                  {/* Bus border (grey) */}
+                  <rect className="bus-body-outline" x="10" y="10" width="340" height="960" rx="30" ry="30" fill="none" stroke="var(--border-hover)" strokeWidth="3" />
 
-                    <div className="backend-seat-rows">
-                      {seatRowsSplit.map((rowObj) => {
-                        const renderSeat = (seatNumber: string) => {
-                          const isAvailable =
-                            trip.availableSeats.includes(seatNumber) &&
-                            !trip.occupiedSeats.includes(seatNumber);
-                          const isSelected = selectedSeats.includes(seatNumber);
-                          const isPanoramic = isSeatPanoramic(seatNumber);
-                          const seatClass = !isAvailable
-                            ? 'occupied'
-                            : isSelected
-                              ? 'selected'
-                              : 'available';
+                  {/* Cockpit separating dashed line */}
+                  <line x1="10" y1="88" x2="350" y2="88" stroke="var(--border-hover)" strokeWidth="2" strokeDasharray="6,6" />
 
-                          return (
-                            <button
-                              key={seatNumber}
-                              type="button"
-                              className={['backend-seat', seatClass, isPanoramic ? 'panoramic' : '']
-                                .filter(Boolean)
-                                .join(' ')}
-                              onClick={() => handleSeatClick(seatNumber)}
-                              disabled={!isAvailable}
-                              aria-pressed={isSelected}
-                              aria-label={
-                                'Seat ' +
-                                seatNumber +
-                                (isPanoramic ? ', panoramic' : '') +
-                                (isAvailable ? ', available' : ', occupied')
-                              }
-                            >
-                              {isPanoramic && <span className="backend-seat-star" aria-hidden="true">★</span>}
-                              <span>{isAvailable ? seatNumber : '✕'}</span>
-                            </button>
-                          );
-                        };
+                  {/* Driver steering wheel */}
+                  <circle cx="80" cy="53" r="25" fill="none" stroke="var(--border-hover)" strokeWidth="3.5" />
+                  <circle cx="80" cy="53" r="7" fill="var(--border-hover)" />
+                  <line x1="80" y1="28" x2="80" y2="78" stroke="var(--border-hover)" strokeWidth="3" />
+                  <line x1="55" y1="53" x2="105" y2="53" stroke="var(--border-hover)" strokeWidth="3" />
 
-                        const renderPlaceholder = (key: string) => (
-                          <span key={key} className="backend-seat-placeholder" aria-hidden="true" />
-                        );
+                  {/* Render seat rows in SVG */}
+                  {getSeatLayoutRows().map((rowObj) => {
+                    const y = 100 + (rowObj.rowNum - 1) * 60;
 
-                        // Pad each side out to the map's widest left/right pair, keeping real
-                        // seats anchored to the aisle so every row's aisle lines up in a straight
-                        // column regardless of how many seats that particular row actually has.
-                        const leftPadding = maxLeftSeats - rowObj.leftSeats.length;
-                        const rightPadding = maxRightSeats - rowObj.rightSeats.length;
-                        const paddedLeft = [
-                          ...Array.from({ length: leftPadding }, (_, i) => renderPlaceholder(`l-pad-${i}`)),
-                          ...rowObj.leftSeats.map(renderSeat),
-                        ];
-                        const paddedRight = [
-                          ...rowObj.rightSeats.map(renderSeat),
-                          ...Array.from({ length: rightPadding }, (_, i) => renderPlaceholder(`r-pad-${i}`)),
-                        ];
+                    if (rowObj.rowNum === 14) {
+                      // Back row (5 seats) - evenly spaced
+                      const xPositions = [24, 89, 154, 219, 284];
+                      return rowObj.seats.map((seat, seatIdx) => {
+                        const x = xPositions[seatIdx];
+                        const isOccupied = trip.occupiedSeats.includes(seat.number!);
+                        const isSelected = selectedSeats.includes(seat.number!);
+                        const isPanoramic = isSeatPanoramic(seat.number!);
+
+                        let seatClass = 'available';
+                        if (isOccupied) seatClass = 'occupied';
+                        else if (isSelected) seatClass = 'selected';
+                        if (isPanoramic) seatClass += ' panoramic';
 
                         return (
-                          <div className="backend-seat-row" key={rowObj.rowNum}>
-                            <div className="backend-row-seats">{paddedLeft}</div>
-                            <span className="backend-row-number" aria-hidden="true">
-                              {rowObj.rowNum}
-                            </span>
-                            <div className="backend-row-seats">{paddedRight}</div>
-                          </div>
+                          <g
+                            key={seat.number!}
+                            className={`seat-element-group ${seatClass}`}
+                            onClick={() => handleSeatClick(seat.number!, !isOccupied)}
+                          >
+                            <rect
+                              className="seat-rect"
+                              x={x}
+                              y={y}
+                              width="52"
+                              height="42"
+                              rx="8"
+                              fill={isSelected ? 'var(--primary)' : isOccupied ? 'rgba(113, 128, 150, 0.12)' : 'white'}
+                              stroke={isSelected ? 'var(--primary)' : isOccupied ? 'var(--border-default)' : 'var(--border-default)'}
+                            />
+                            {isPanoramic && !isOccupied && !isSelected && (
+                              <polygon
+                                points={`${x + 26},${4 + y} ${x + 29},${10 + y} ${x + 35},${10 + y} ${x + 30},${14 + y} ${x + 32},${20 + y} ${x + 26},${16 + y} ${x + 20},${20 + y} ${x + 22},${14 + y} ${x + 17},${10 + y} ${x + 23},${10 + y}`}
+                                fill="var(--border-hover)"
+                              />
+                            )}
+                            <text
+                              className="seat-text"
+                              x={x + 26}
+                              y={y + (isPanoramic && !isOccupied && !isSelected ? 32 : 26)}
+                              textAnchor="middle"
+                              fill={isSelected ? 'white' : isOccupied ? 'var(--text-muted)' : 'var(--text-secondary)'}
+                            >
+                              {isOccupied ? '✕' : seat.number!}
+                            </text>
+                          </g>
                         );
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="seat-map-empty">No seat information is available for this bus.</p>
-                )}
+                      });
+                    } else {
+                      // Rows 1-13
+                      // Column placements (xPlacements) with expanded central aisle (88px wide)
+                      const xPlacements = [24, 84, 224, 284];
+
+                      // Row number in the middle aisle
+                      const rowNumberText = (
+                        <text key={`row-${rowObj.rowNum}`} x="154" y={y + 26} textAnchor="middle" fill="var(--text-muted)" fontSize="12" fontWeight="bold">
+                          {rowObj.rowNum}
+                        </text>
+                      );
+
+                      const seatsJsx = rowObj.seats.map((seat, seatIdx) => {
+                        const x = xPlacements[seatIdx];
+
+                        if (seat.type === 'wc') {
+                          // Render WC rect once for the row (when seatIdx is 2)
+                          if (seatIdx === 2) {
+                            return (
+                              <g key={`wc-${rowObj.rowNum}`}>
+                                <rect x="224" y={y} width="112" height="42" rx="8" fill="var(--bg-elevated)" stroke="var(--border-hover)" strokeWidth="1.5" />
+                                <text x="280" y={y + 26} textAnchor="middle" fill="var(--border-hover)" fontSize="12" fontWeight="bold">WC</text>
+                              </g>
+                            );
+                          }
+                          return null;
+                        }
+
+                        if (seat.type === 'stairs') {
+                          // Render Exit/Stairs rect once (when seatIdx is 2)
+                          if (seatIdx === 2) {
+                            return (
+                              <g key={`stairs-${rowObj.rowNum}`}>
+                                <rect x="224" y={y} width="112" height="42" rx="8" fill="var(--bg-elevated)" stroke="var(--border-hover)" strokeWidth="1.5" />
+                                <line x1="244" y1={y + 10} x2="296" y2={y + 10} stroke="var(--border-hover)" strokeWidth="1.5" />
+                                <line x1="244" y1={y + 21} x2="296" y2={y + 21} stroke="var(--border-hover)" strokeWidth="1.5" />
+                                <line x1="244" y1={y + 32} x2="296" y2={y + 32} stroke="var(--border-hover)" strokeWidth="1.5" />
+                              </g>
+                            );
+                          }
+                          return null;
+                        }
+
+                        const isOccupied = trip.occupiedSeats.includes(seat.number!);
+                        const isSelected = selectedSeats.includes(seat.number!);
+                        const isPanoramic = isSeatPanoramic(seat.number!);
+
+                        let seatClass = 'available';
+                        if (isOccupied) seatClass = 'occupied';
+                        else if (isSelected) seatClass = 'selected';
+                        if (isPanoramic) seatClass += ' panoramic';
+
+                        return (
+                          <g
+                            key={seat.number!}
+                            className={`seat-element-group ${seatClass}`}
+                            onClick={() => handleSeatClick(seat.number!, !isOccupied)}
+                          >
+                            <rect
+                              className="seat-rect"
+                              x={x}
+                              y={y}
+                              width="52"
+                              height="42"
+                              rx="8"
+                              fill={isSelected ? 'var(--primary)' : isOccupied ? 'rgba(113, 128, 150, 0.12)' : 'white'}
+                              stroke={isSelected ? 'var(--primary)' : isOccupied ? 'var(--border-default)' : 'var(--border-default)'}
+                            />
+                            {isPanoramic && !isOccupied && !isSelected && (
+                              <polygon
+                                points={`${x + 26},${4 + y} ${x + 29},${10 + y} ${x + 35},${10 + y} ${x + 30},${14 + y} ${x + 32},${20 + y} ${x + 26},${16 + y} ${x + 20},${20 + y} ${x + 22},${14 + y} ${x + 17},${10 + y} ${x + 23},${10 + y}`}
+                                fill="var(--border-hover)"
+                              />
+                            )}
+                            <text
+                              className="seat-text"
+                              x={x + 26}
+                              y={y + (isPanoramic && !isOccupied && !isSelected ? 32 : 26)}
+                              textAnchor="middle"
+                              fill={isSelected ? 'white' : isOccupied ? 'var(--text-muted)' : 'var(--text-secondary)'}
+                            >
+                              {isOccupied ? '✕' : seat.number!}
+                            </text>
+                          </g>
+                        );
+                      });
+
+                      return (
+                        <React.Fragment key={`row-group-${rowObj.rowNum}`}>
+                          {rowNumberText}
+                          {seatsJsx}
+                        </React.Fragment>
+                      );
+                    }
+                  })}
+                </svg>
               </div>
             </Card>
           </div>
