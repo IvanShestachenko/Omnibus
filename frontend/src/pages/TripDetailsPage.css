@@ -86,17 +86,16 @@
   justify-content: space-between;
   margin-top: var(--space-lg);
   margin-bottom: var(--space-2xl);
-  /* more vertical space at bottom */
-  padding: var(--space-md) 0;
-  /* reduced horizontal padding to sit closer to card edges */
-  gap: var(--space-md);
+  padding: var(--space-md) 6px;
+  gap: var(--space-sm);
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .timeline-station-point {
-  flex: 1;
-  max-width: 140px;
-  min-width: 0;
-  /* fluid width to center labels perfectly under times, allows shrinking on smaller viewports */
+  flex: 0 0 auto;
+  min-width: 100px;
+  max-width: 180px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -117,6 +116,7 @@
   margin-top: var(--space-sm);
   /* more vertical space below time */
   white-space: nowrap;
+  text-align: center;
 }
 
 .station-name-label {
@@ -128,21 +128,20 @@
   /* more vertical space below date */
   display: block;
   white-space: nowrap;
+  text-align: center;
+  letter-spacing: 0.02em;
 }
 
 .trip-header-timeline .trip-duration-line-container {
   flex: 1;
-  /* stretches to take all remaining horizontal space */
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 6px;
   margin-top: 15px;
-  /* aligns vertically slightly above the bottom edge of times */
-  margin-left: -15px;
-  /* slight negative margin to pull dots closer to times without overlap */
-  margin-right: -15px;
+  margin-left: -28px;
+  margin-right: -28px;
   grid-column: auto;
   /* overrides SearchPage.css */
   grid-row: auto;
