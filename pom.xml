@@ -10,7 +10,7 @@
     </parent>
     <groupId>cz.cvut.ear</groupId>
     <artifactId>bus2holiday</artifactId>
-    <version>0.12.1</version>
+    <version>0.12.2</version>
     <name>bus2holiday</name>
     <description>bus2holiday</description>
     <url/>

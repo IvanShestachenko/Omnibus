@@ -13,7 +13,7 @@
 
     <groupId>cz.cvut.ear</groupId>
     <artifactId>payment-service</artifactId>
-    <version>0.12.1</version>
+    <version>0.12.2</version>
     <name>payment-service</name>
 
     <properties>
