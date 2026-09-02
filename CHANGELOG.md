@@ -28,6 +28,21 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.12.2] — 2026-09-02
+
+### Added
+- A lightweight `docker-compose.lite.yml` stack for local development that omits Kafka,
+  Debezium Connect, and Elasticsearch to keep memory usage below 1 GB.
+
+### Fixed
+- The initial `DatabaseSeeder` generated an `OutOfMemoryError` on low-memory environments by
+  allocating new `ObjectMapper` instances inside nested seat and trip loops. Parsed layouts and
+  panoramic categories are now cached per bus.
+- The journey timeline on the Trip Details page could cause station names and dates to overflow
+  the card boundaries when long text was centered without padding constraints.
+
+---
+
 ## [0.12.1] — 2026-09-01
 
 ### Fixed
