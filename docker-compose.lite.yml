@@ -1,0 +1,236 @@
+# Lightweight Docker Compose for local development (no Kafka, Debezium, or Elasticsearch)
+# Usage:
+#   docker compose -f docker-compose.lite.yml up -d
+#
+# Runs:
+#   - postgres:5432 (database)
+#   - redis:6379 (caching / reservation timeouts)
+#   - key-init (RSA JWT keys preparation)
+#   - app:8081 (Core Spring Boot backend)
+#   - payment-service:8082 (Payment Spring Boot microservice)
+#   - gateway:8080 (API Gateway, routes /api/payments/** -> payment-service, /api/** -> app)
+#
+# Frontend can be run on host machine via:
+#   cd frontend && npm run dev (accessible on http://localhost:5173, calls http://localhost:8080/api)
+
+services:
+  key-init:
+    image: alpine:3.21
+    restart: "no"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        cp /input/private.pem /output/private.pem
+        cp /input/public.pem /output/public.pem
+        cp /input/public.pem /public-output/public.pem
+        chown 10001:10001 /output/private.pem /output/public.pem
+        chown 10001:10001 /public-output/public.pem
+        chmod 0400 /output/private.pem
+        chmod 0440 /output/public.pem
+        chmod 0440 /public-output/public.pem
+    volumes:
+      - ${JWT_PRIVATE_KEY_FILE:-./.local/keys/jwt-private.pem}:/input/private.pem:ro
+      - ${JWT_PUBLIC_KEY_FILE:-./.local/keys/jwt-public.pem}:/input/public.pem:ro
+      - jwt_keys:/output
+      - jwt_public_key:/public-output
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  redis:
+    image: redis:7.2.14-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "no"
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+
+  app:
+    build:
+      context: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${APP_PORT:-8081}:8080"
+    depends_on:
+      key-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx512m -Djava.io.tmpdir=/tmp"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-demo}
+      JWT_PRIVATE_KEY: file:/run/secrets/jwt/private.pem
+      JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:-dev-internal-token-32-chars-long-minimum}
+      CDC_ENABLED: "false"
+      PAYMENT_CDC_ENABLED: "false"
+      RESERVATION_TIMEOUT_ENABLED: "true"
+      RESERVATION_TIMEOUT_REDIS_ADDRESS: redis://redis:6379
+      TRIP_SEARCH_CACHE_ENABLED: "true"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+    volumes:
+      - jwt_keys:/run/secrets/jwt:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: payment-service/Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${PAYMENT_SERVICE_PORT:-8082}:8080"
+    depends_on:
+      key-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      JAVA_TOOL_OPTIONS: "-Xms96m -Xmx256m -Djava.io.tmpdir=/tmp"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-appdb}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+      JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:-dev-internal-token-32-chars-long-minimum}
+      CORE_BACKEND_URI: http://app:8080
+      PAYMENT_GATEWAY_PROVIDER: mock
+      PAYMENT_REFUND_COMMANDS_ENABLED: "false"
+      PAYMENT_RESERVATIONS_ENABLED: "false"
+    volumes:
+      - jwt_public_key:/run/secrets/jwt:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      key-init:
+        condition: service_completed_successfully
+      app:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx192m -Djava.io.tmpdir=/tmp"
+      BACKEND_URI: http://app:8080
+      PAYMENT_SERVICE_URI: http://payment-service:8080
+      JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
+      GATEWAY_RATE_LIMIT_ENABLED: "false"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
+    volumes:
+      - jwt_public_key:/run/secrets/jwt:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  # Frontend Vite dev server (optional, you can run locally via `cd frontend && npm run dev`
+  # or run via docker by specifying `--profile frontend` or uncommenting)
+  frontend:
+    image: node:22-alpine
+    profiles: ["frontend", "all"]
+    restart: unless-stopped
+    init: true
+    working_dir: /app
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      gateway:
+        condition: service_started
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080/api}
+      VITE_USE_POLLING: "true"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -d node_modules/vite ]; then npm ci; fi
+        exec npm run dev -- --host 0.0.0.0 --port 5173
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
+
+volumes:
+  postgres_data:
+  redis_data:
+  jwt_keys:
+  jwt_public_key:
+  frontend_node_modules:

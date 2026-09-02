@@ -46,6 +46,10 @@ public class DatabaseSeeder implements CommandLineRunner {
     private final DriverRepository driverRepository;
     private final JdbcTemplate jdbcTemplate;
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper OBJECT_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+    private final Map<Long, List<String>> busSeatNumbersCache = new HashMap<>();
+    private final Map<Long, Set<String>> busPanoramicSeatsCache = new HashMap<>();
+
     public DatabaseSeeder(
             RouteRepository routeRepository,
             TripRepository tripRepository,
@@ -277,29 +281,7 @@ public class DatabaseSeeder implements CommandLineRunner {
             int totalSeats = bus.getTotalSeats();
 
             // Compute seat numbers for this bus
-            List<String> seatNumbers = new ArrayList<>();
-            try {
-                com.fasterxml.jackson.databind.JsonNode rootNode = new com.fasterxml.jackson.databind.ObjectMapper().readTree(bus.getSeatLayout());
-                com.fasterxml.jackson.databind.JsonNode categories = rootNode.path("categories");
-                if (categories.isObject()) {
-                    java.util.Iterator<String> fieldNames = categories.fieldNames();
-                    while (fieldNames.hasNext()) {
-                        String catName = fieldNames.next();
-                        com.fasterxml.jackson.databind.JsonNode seatsNode = categories.path(catName);
-                        if (seatsNode.isArray()) {
-                            for (com.fasterxml.jackson.databind.JsonNode seat : seatsNode) {
-                                seatNumbers.add(seat.asText());
-                            }
-                        }
-                    }
-                }
-            } catch (Exception e) {}
-            if (seatNumbers.size() < totalSeats) {
-                seatNumbers.clear();
-                for (int i = 1; i <= totalSeats; i++) {
-                    seatNumbers.add(String.valueOf(i));
-                }
-            }
+            List<String> seatNumbers = getSeatNumbersForBus(bus, totalSeats);
 
             // Occupancy percentage based on days until trip
             java.time.Duration duration = java.time.Duration.between(OffsetDateTime.now(ZoneOffset.UTC), trip.departureDatetime);
@@ -569,25 +551,56 @@ public class DatabaseSeeder implements CommandLineRunner {
         }
     }
 
-    private boolean isPanoramicSeat(Bus bus, String seatNumber) {
-        try {
-            com.fasterxml.jackson.databind.JsonNode root =
-                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(bus.getSeatLayout());
-            com.fasterxml.jackson.databind.JsonNode categories = root.path("categories");
-            if (categories.isObject()) {
-                com.fasterxml.jackson.databind.JsonNode panoramic = categories.path("PANORAMIC");
-                if (panoramic.isArray()) {
-                    for (com.fasterxml.jackson.databind.JsonNode node : panoramic) {
-                        if (node.asText().equals(seatNumber)) {
-                            return true;
+    private List<String> getSeatNumbersForBus(Bus bus, int totalSeats) {
+        return busSeatNumbersCache.computeIfAbsent(bus.getId(), id -> {
+            List<String> seatNumbers = new ArrayList<>();
+            try {
+                com.fasterxml.jackson.databind.JsonNode rootNode = OBJECT_MAPPER.readTree(bus.getSeatLayout());
+                com.fasterxml.jackson.databind.JsonNode categories = rootNode.path("categories");
+                if (categories.isObject()) {
+                    java.util.Iterator<String> fieldNames = categories.fieldNames();
+                    while (fieldNames.hasNext()) {
+                        String catName = fieldNames.next();
+                        com.fasterxml.jackson.databind.JsonNode seatsNode = categories.path(catName);
+                        if (seatsNode.isArray()) {
+                            for (com.fasterxml.jackson.databind.JsonNode seat : seatsNode) {
+                                seatNumbers.add(seat.asText());
+                            }
                         }
                     }
                 }
+            } catch (Exception ignored) {}
+            if (seatNumbers.size() < totalSeats) {
+                seatNumbers.clear();
+                for (int i = 1; i <= totalSeats; i++) {
+                    seatNumbers.add(String.valueOf(i));
+                }
             }
-        } catch (Exception e) {
-            // Fallback
+            return seatNumbers;
+        });
+    }
+
+    private boolean isPanoramicSeat(Bus bus, String seatNumber) {
+        if (bus == null || bus.getSeatLayout() == null || seatNumber == null) {
+            return false;
         }
-        return false;
+        Set<String> panoramic = busPanoramicSeatsCache.computeIfAbsent(bus.getId(), id -> {
+            Set<String> set = new HashSet<>();
+            try {
+                com.fasterxml.jackson.databind.JsonNode root = OBJECT_MAPPER.readTree(bus.getSeatLayout());
+                com.fasterxml.jackson.databind.JsonNode categories = root.path("categories");
+                if (categories.isObject()) {
+                    com.fasterxml.jackson.databind.JsonNode pan = categories.path("PANORAMIC");
+                    if (pan.isArray()) {
+                        for (com.fasterxml.jackson.databind.JsonNode node : pan) {
+                            set.add(node.asText());
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            return set;
+        });
+        return panoramic.contains(seatNumber);
     }
 
     private static class TempUserDto {
