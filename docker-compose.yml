@@ -77,6 +77,8 @@ services:
       PAYMENT_GATEWAY_PROVIDER: ${PAYMENT_GATEWAY_PROVIDER:-none}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      # Optional; blank makes POST /api/payments/webhooks/stripe answer 503.
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PAYMENT_REFUND_COMMANDS_ENABLED: "true"
       PAYMENT_REFUND_COMMANDS_TOPIC: omnibus.payment-refund-commands

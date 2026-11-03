@@ -56,7 +56,10 @@ spec:
                   key: token
             # Optional so the pod starts without Stripe. Create it out of band:
             #   kubectl create secret generic omnibus-stripe-secret -n omnibus \
-            #     --from-literal=secret-key=sk_test_... --from-literal=publishable-key=pk_test_...
+            #     --from-literal=secret-key=sk_test_... --from-literal=publishable-key=pk_test_... \
+            #     --from-literal=webhook-secret=whsec_...
+            # webhook-secret may be added later (docs/OPERATIONS.md, "Stripe webhooks"); without
+            # it POST /api/payments/webhooks/stripe answers 503.
             - name: STRIPE_SECRET_KEY
               valueFrom:
                 secretKeyRef:
@@ -68,6 +71,12 @@ spec:
                 secretKeyRef:
                   name: omnibus-stripe-secret
                   key: publishable-key
+                  optional: true
+            - name: STRIPE_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: omnibus-stripe-secret
+                  key: webhook-secret
                   optional: true
           volumeMounts:
             - name: jwt-public-key

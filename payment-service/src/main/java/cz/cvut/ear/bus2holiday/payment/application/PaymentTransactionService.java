@@ -129,19 +129,75 @@ public class PaymentTransactionService {
             Long userId,
             GatewayPaymentState gatewayState) {
         Payment payment = ownedForUpdate(paymentToken, userId);
-        if (payment.getStatus() != PaymentStatus.PENDING) {
-            return PaymentSnapshot.from(payment);
-        }
+        applyGatewayState(payment, gatewayState);
+        return PaymentSnapshot.from(payment);
+    }
 
+    /**
+     * Applies an outcome the provider reported on its own initiative (a webhook), with the same
+     * transition as {@link #applyGatewayResult}.
+     *
+     * <p>The payment is found by its provider transaction ID. Failing that, by the payment token
+     * the provider echoes back: that is a payment whose session was created but whose ID was never
+     * stored, because the process stopped in between. Such a payment adopts the ID only while it
+     * is {@code PENDING}, has no ID yet, and matches the session's amount and currency. A payment
+     * that already holds a different ID is left alone.
+     *
+     * @return the payment after the transition, or empty when no payment matches
+     */
+    @Transactional
+    public Optional<PaymentSnapshot> applyProviderNotification(
+            String externalTransactionId,
+            UUID paymentToken,
+            BigDecimal amount,
+            String currency,
+            GatewayPaymentState gatewayState) {
+        return paymentRepository
+                .findByExternalTransactionIdForUpdate(externalTransactionId)
+                .or(() -> adoptLostSession(externalTransactionId, paymentToken, amount, currency))
+                .map(
+                        payment -> {
+                            applyGatewayState(payment, gatewayState);
+                            return PaymentSnapshot.from(payment);
+                        });
+    }
+
+    private Optional<Payment> adoptLostSession(
+            String externalTransactionId,
+            UUID paymentToken,
+            BigDecimal amount,
+            String currency) {
+        if (paymentToken == null) {
+            return Optional.empty();
+        }
+        return paymentRepository
+                .findByPaymentTokenForUpdate(paymentToken)
+                .filter(
+                        payment ->
+                                payment.getStatus() == PaymentStatus.PENDING
+                                        && payment.getExternalTransactionId() == null
+                                        && payment.getAmount().compareTo(amount) == 0
+                                        && payment.getCurrency().equals(currency))
+                .map(
+                        payment -> {
+                            payment.recordGatewaySession(externalTransactionId);
+                            return payment;
+                        });
+    }
+
+    /** Only a {@code PENDING} payment moves; a terminal one keeps its status. */
+    private void applyGatewayState(Payment payment, GatewayPaymentState gatewayState) {
+        if (payment.getStatus() != PaymentStatus.PENDING) {
+            return;
+        }
         switch (gatewayState) {
             case SUCCEEDED -> payment.complete();
             case DECLINED -> payment.fail("Payment method was declined");
             case CANCELLED -> payment.cancel("Payment provider session was cancelled");
             case REQUIRES_ACTION -> {
-                return PaymentSnapshot.from(payment);
+                // Not terminal yet: nothing to record.
             }
         }
-        return PaymentSnapshot.from(payment);
     }
 
     private InitiatedPayment reusable(

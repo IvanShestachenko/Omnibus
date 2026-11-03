@@ -63,6 +63,10 @@ payment:
       api-version: ${STRIPE_API_VERSION:2025-03-31.basil}
       connect-timeout: ${STRIPE_CONNECT_TIMEOUT:2s}
       read-timeout: ${STRIPE_READ_TIMEOUT:10s}
+      # Signing secret (whsec_...) of the endpoint registered for
+      # POST /api/payments/webhooks/stripe. Blank: that endpoint answers 503.
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      webhook-tolerance: ${STRIPE_WEBHOOK_TOLERANCE:5m}
   refunds:
     commands:
       enabled: ${PAYMENT_REFUND_COMMANDS_ENABLED:false}

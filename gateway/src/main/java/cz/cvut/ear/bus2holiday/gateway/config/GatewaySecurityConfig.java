@@ -49,7 +49,9 @@ import org.springframework.security.web.server.util.matcher.ServerWebExchangeMat
  *   <li><b>Public endpoints — {@code permitAll}, and deliberately no resource server.</b> A visitor
  *       must be able to search trips before registering. Omitting the resource server matters: with
  *       it installed, a stale or malformed {@code Authorization} header left over from an expired
- *       session would fail browsing that needs no authentication at all.
+ *       session would fail browsing that needs no authentication at all. The Stripe webhook is
+ *       public here too: Stripe cannot hold a JWT, so the Payment Service authenticates it by its
+ *       {@code Stripe-Signature} instead.
  *   <li><b>Everything else under {@code /api/**} — authenticated.</b> The catch-all is closed, so a
  *       new endpoint is protected until someone deliberately adds it to the public list.
  * </ol>
@@ -75,6 +77,9 @@ public class GatewaySecurityConfig {
         "/api/routes/{id:[0-9]+}",
         "/api/terminals"
     };
+
+    // Exact path, so nothing else under /api/payments becomes reachable without a token.
+    private static final String STRIPE_WEBHOOK_PATH = "/api/payments/webhooks/stripe";
 
     @Bean
     ReactiveJwtDecoder jwtDecoder(
@@ -158,7 +163,11 @@ public class GatewaySecurityConfig {
     private ServerWebExchangeMatcher publicEndpoints() {
         return new OrServerWebExchangeMatcher(
                 pathMatchers(HttpMethod.OPTIONS, "/api/**"),
-                pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register"),
+                pathMatchers(
+                        HttpMethod.POST,
+                        "/api/auth/login",
+                        "/api/auth/register",
+                        STRIPE_WEBHOOK_PATH),
                 pathMatchers(HttpMethod.GET, PUBLIC_READ_PATHS),
                 pathMatchers(HttpMethod.HEAD, PUBLIC_READ_PATHS));
     }
