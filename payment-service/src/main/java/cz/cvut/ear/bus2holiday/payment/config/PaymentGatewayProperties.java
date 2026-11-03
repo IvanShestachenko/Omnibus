@@ -21,13 +21,20 @@ public record PaymentGatewayProperties(Provider provider, Stripe stripe) {
         provider = provider == null ? Provider.NONE : provider;
     }
 
+    /**
+     * @param webhookSecret the signing secret of the registered webhook endpoint; blank leaves
+     *     the webhook endpoint refusing every request
+     * @param webhookTolerance how far a signed webhook timestamp may be from this clock
+     */
     public record Stripe(
             String secretKey,
             String publishableKey,
             URI apiBase,
             String apiVersion,
             Duration connectTimeout,
-            Duration readTimeout) {
+            Duration readTimeout,
+            String webhookSecret,
+            Duration webhookTolerance) {
 
         @Override
         public String toString() {

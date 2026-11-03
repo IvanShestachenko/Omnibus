@@ -4,6 +4,7 @@ import cz.cvut.ear.bus2holiday.payment.gateway.PaymentGateway;
 import cz.cvut.ear.bus2holiday.payment.gateway.UnconfiguredPaymentGateway;
 import cz.cvut.ear.bus2holiday.payment.gateway.stripe.StripePaymentGateway;
 import cz.cvut.ear.bus2holiday.payment.gateway.stripe.StripeSettings;
+import cz.cvut.ear.bus2holiday.payment.webhook.StripeSignatureVerifier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +14,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 import java.net.http.HttpClient;
+import java.time.Clock;
 
 @Configuration(proxyBeanMethods = false)
 public class PaymentGatewayConfig {
@@ -31,6 +33,29 @@ public class PaymentGatewayConfig {
             }
             case STRIPE -> stripe(properties.stripe(), restClientBuilder);
         };
+    }
+
+    /**
+     * Built whatever the provider, so an intent opened before a switch to {@code none} can still
+     * report its outcome. Without a secret the webhook endpoint refuses every request.
+     */
+    @Bean
+    StripeSignatureVerifier stripeSignatureVerifier(PaymentGatewayProperties properties) {
+        PaymentGatewayProperties.Stripe stripe = properties.stripe();
+        StripeSignatureVerifier verifier =
+                StripeSignatureVerifier.of(
+                        stripe == null ? null : stripe.webhookSecret(),
+                        stripe == null || stripe.webhookTolerance() == null
+                                ? StripeSignatureVerifier.DEFAULT_TOLERANCE
+                                : stripe.webhookTolerance(),
+                        Clock.systemUTC());
+        if (!verifier.configured()
+                && properties.provider() == PaymentGatewayProperties.Provider.STRIPE) {
+            LOG.warn(
+                    "STRIPE_WEBHOOK_SECRET is not set. A payment is recorded only when the"
+                            + " browser returns to /api/payments/confirm.");
+        }
+        return verifier;
     }
 
     static StripePaymentGateway stripe(

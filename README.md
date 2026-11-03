@@ -409,6 +409,7 @@ rollout procedure, backup, rollback, and key rotation.
 | `GET` | `/api/payments/config` | Whether payment is available, and the provider's publishable key |
 | `POST` | `/api/payments` | Create or idempotently reuse a provider session |
 | `POST` | `/api/payments/confirm` | Read and persist the terminal provider result |
+| `POST` | `/api/payments/webhooks/stripe` | Stripe webhook: no JWT, authenticated by `Stripe-Signature` |
 
 The provider is chosen with `PAYMENT_GATEWAY_PROVIDER`:
 
@@ -421,6 +422,36 @@ The provider is chosen with `PAYMENT_GATEWAY_PROVIDER`:
   PaymentIntent and returns its client secret, the browser confirms it (3-D Secure happens here),
   and `/confirm` reads the outcome from Stripe. Card data never reaches Omnibus. Optional:
   `STRIPE_API_VERSION` (default `2025-03-31.basil`), `STRIPE_CONNECT_TIMEOUT`, `STRIPE_READ_TIMEOUT`.
+
+#### Stripe webhooks
+
+`/confirm` only runs if the browser comes back. When it does not (the tab was closed after
+3-D Secure, or Payment Service stopped between creating the PaymentIntent and storing its ID),
+Stripe's webhook records the outcome instead. `POST /api/payments/webhooks/stripe` takes no JWT,
+at the Gateway or in Payment Service. It verifies `Stripe-Signature` against
+`STRIPE_WEBHOOK_SECRET` (HMAC-SHA256 over the raw body, timestamp within
+`STRIPE_WEBHOOK_TOLERANCE`, default `5m`). A request that is unsigned, forged, or stale gets `400`
+and changes nothing. Without the secret the endpoint answers `503 WEBHOOK_NOT_CONFIGURED`, and
+payments are recorded only through `/confirm`, as before.
+
+Register the endpoint in test mode:
+
+1. In the Stripe Dashboard (test mode), open **Workbench → Webhooks** and choose
+   **Create an event destination**.
+2. Pick **Your account** and the **Snapshot** payload. Thin events are not supported. Choose the
+   API version `2025-03-31.basil`, the default of `STRIPE_API_VERSION`.
+3. Select the events `payment_intent.succeeded`, `payment_intent.payment_failed`,
+   `payment_intent.canceled`, and `payment_intent.created`.
+4. Choose **Webhook endpoint** and enter `https://<public-host>/api/payments/webhooks/stripe`. Stripe
+   needs a public HTTPS URL; for a local stack use the Stripe CLI below instead.
+5. Reveal the signing secret (`whsec_...`) and set it as `STRIPE_WEBHOOK_SECRET`.
+
+Locally, `stripe listen --forward-to localhost:8080/api/payments/webhooks/stripe` prints a
+`whsec_...` secret for the session; put it in `.env` and run `docker compose up -d payment-service`
+so the container picks it up. Events from
+`stripe trigger` are signed correctly but belong to no Omnibus payment, so they are acknowledged
+as `UNMATCHED`. See [Operations: Stripe webhooks](docs/OPERATIONS.md#stripe-webhooks) for what
+each event does and for k3s.
 
 The deterministic mock provider used by the Payment Service tests lives in test sources only; no
 deployment can select it.
