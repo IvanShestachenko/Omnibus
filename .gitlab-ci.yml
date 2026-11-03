@@ -339,6 +339,12 @@ deploy-k3s:
 # self-hosted runner, since the target is a reachable cloud VM rather than a laptop's local
 # cluster. The host has no .git checkout (see docs/DEPLOYMENT-ORACLE.md), so this pushes a
 # `git archive` of the tagged tree instead of running `git pull` there.
+#
+# Extracting over the old tree never removes a file Git has dropped, and the image builds copy
+# whole source directories: v0.13.0 failed to compile on a MockPaymentGateway.java that had moved
+# to test sources but was still on the host. The directories the builds read are entirely in Git,
+# so they are deleted and re-extracted rather than overlaid. `.env`, `.local/` and everything else
+# outside them stay as they are.
 deploy-oracle:
   stage: deploy
   image: alpine:3.21
@@ -366,9 +372,10 @@ deploy-oracle:
       scp -i ~/.ssh/deploy_key release.tar.gz "ubuntu@${ORACLE_HOST}:/tmp/release.tar.gz"
       ssh -i ~/.ssh/deploy_key "ubuntu@${ORACLE_HOST}" '
         set -eu
-        tar -xzf /tmp/release.tar.gz -C ~/omni
-        rm -f /tmp/release.tar.gz
         cd ~/omni
+        rm -rf src gateway/src payment-service/src frontend/src frontend/public
+        tar -xzf /tmp/release.tar.gz
+        rm -f /tmp/release.tar.gz
         docker compose up --build -d
       '
 
