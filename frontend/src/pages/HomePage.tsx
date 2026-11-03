@@ -2,15 +2,38 @@ import React, { useState, useEffect } from 'react';
 import { SearchPanel } from '../components/common/SearchPanel';
 import { useCurrency } from '../context/CurrencyContext';
 import { useAuth } from '../context/AuthContext';
-import { routesApi, type TripInfo } from '../api/routes';
+import { routesApi, type RouteResponse, type TripInfo } from '../api/routes';
+import { terminalsApi, type TerminalResponse } from '../api/terminals';
+import layer1Img1280 from '../assets/layer_1_cut-1280.webp';
+import layer2Img1280 from '../assets/layer_2_cut-1280.webp';
+import layer3Img1280 from '../assets/layer_3_cut-1280.webp';
+import layer4Img1280 from '../assets/layer_4_cut-1280.webp';
+import layer1Img1920 from '../assets/layer_1_cut-1920.webp';
+import layer2Img1920 from '../assets/layer_2_cut-1920.webp';
+import layer3Img1920 from '../assets/layer_3_cut-1920.webp';
+import layer4Img1920 from '../assets/layer_4_cut-1920.webp';
+import layer1Img2560 from '../assets/layer_1_cut-2560.webp';
+import layer2Img2560 from '../assets/layer_2_cut-2560.webp';
+import layer3Img2560 from '../assets/layer_3_cut-2560.webp';
+import layer4Img2560 from '../assets/layer_4_cut-2560.webp';
 import layer1Img from '../assets/layer_1_cut.webp';
 import layer2Img from '../assets/layer_2_cut.webp';
 import layer3Img from '../assets/layer_3_cut.webp';
 import layer4Img from '../assets/layer_4_cut.webp';
-import fleetVideo from '../assets/2020_Setra_S515_HD_Walkaround.mp4';
-import videoPoster from '../assets/video_poster.webp';
-import { ParallaxBanner } from '../components/common/ParallaxBanner/ParallaxBanner';
+import {
+  ParallaxBanner,
+  type ParallaxLayerSet,
+} from '../components/common/ParallaxBanner/ParallaxBanner';
+import { CoachDeckPlan } from '../components/common/CoachDeckPlan/CoachDeckPlan';
 import './HomePage.css';
+
+// The banner picks the smallest set that covers its width at up to 2x density.
+const heroLayerSets: ParallaxLayerSet[] = [
+  { width: 1280, layers: [layer1Img1280, layer2Img1280, layer3Img1280, layer4Img1280] },
+  { width: 1920, layers: [layer1Img1920, layer2Img1920, layer3Img1920, layer4Img1920] },
+  { width: 2560, layers: [layer1Img2560, layer2Img2560, layer3Img2560, layer4Img2560] },
+  { width: 3608, layers: [layer1Img, layer2Img, layer3Img, layer4Img] },
+];
 
 const backupTrips: TripInfo[] = [
   { from: 'Prague', to: 'Brno', price: 8.36, fromCountry: 'Czech Republic', toCountry: 'Czech Republic' },
@@ -19,29 +42,35 @@ const backupTrips: TripInfo[] = [
   { from: 'Warsaw', to: 'Kraków', price: 11.30, fromCountry: 'Poland', toCountry: 'Poland' }
 ];
 
+interface NetworkStats {
+  routes: number;
+  cities: number;
+  countries: number;
+}
+
+// Counted from the same timetable the search runs on, so the figures cannot drift from the data.
+const countNetwork = (routes: RouteResponse[], terminals: TerminalResponse[]): NetworkStats => {
+  const countryByTerminal = new Map(terminals.map((terminal) => [terminal.name, terminal.country]));
+  const activeRoutes = routes.filter((route) => route.isActive);
+  const cities = new Set<string>();
+  const countries = new Set<string>();
+
+  for (const route of activeRoutes) {
+    for (const stop of route.stops) {
+      const country = countryByTerminal.get(stop.terminalName);
+      cities.add(`${stop.city}|${country ?? ''}`);
+      if (country) countries.add(country);
+    }
+  }
+
+  return { routes: activeRoutes.length, cities: cities.size, countries: countries.size };
+};
+
 export const HomePage: React.FC = () => {
   const { user } = useAuth();
-  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
-  const [videoSrc, setVideoSrc] = useState<string>('');
   const { formatPrice } = useCurrency();
   const [popularTrips, setPopularTrips] = useState<TripInfo[]>(backupTrips);
-  const videoRef = React.useRef<HTMLVideoElement>(null);
-
-  const handleVideoClick = () => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (!videoSrc) {
-      setVideoSrc(fleetVideo);
-      video.src = fleetVideo;
-      video.load();
-      void video.play().catch(() => setIsVideoPlaying(false));
-    } else if (video.paused) {
-      void video.play().catch(() => setIsVideoPlaying(false));
-    } else {
-      video.pause();
-    }
-  };
+  const [networkStats, setNetworkStats] = useState<NetworkStats | null>(null);
 
   useEffect(() => {
     const fetchPopularTrips = async () => {
@@ -56,6 +85,28 @@ export const HomePage: React.FC = () => {
 
     fetchPopularTrips();
   }, [user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchNetworkStats = async () => {
+      try {
+        const [routes, terminals] = await Promise.all([routesApi.getAll(), terminalsApi.getAll()]);
+        if (!cancelled) setNetworkStats(countNetwork(routes, terminals));
+      } catch (err) {
+        console.error('Failed to count the route network, hiding the figures', err);
+      }
+    };
+
+    fetchNetworkStats();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // The backend tops the list up with trips from elsewhere when the user's country has fewer than four.
+  const userCountry = user?.country?.trim().toLowerCase();
+  const tripsFromUserCountry = !!userCountry
+    && popularTrips.every((trip) => trip.fromCountry.toLowerCase() === userCountry);
 
   // Populates the Search Panel inputs with the selected popular route cities
   const handleQuickSearch = (fromCity: string, toCity: string) => {
@@ -79,11 +130,8 @@ export const HomePage: React.FC = () => {
         <div className="hero-content">
           <div className="hero-banner-container">
             <ParallaxBanner
-              layer1Src={layer1Img}
-              layer2Src={layer2Img}
-              layer3Src={layer3Img}
-              layer4Src={layer4Img}
-              altText="Omnibus Widescreen Journey"
+              layerSets={heroLayerSets}
+              altText="Illustration of an Omnibus coach on a motorway at sunset, with a city skyline behind it"
             />
             <div className="hero-text-overlay">
               <h1 className="hero-title">Travel by bus all across Europe</h1>
@@ -97,16 +145,16 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Popular Trips Section */}
+      {/* Featured Trips Section */}
       <section className="popular-routes-section" id="popular-routes">
         <div className="section-container">
           <h2 className="section-title">
-            {user?.country ? `Trending Routes: ${user.country}` : 'Popular Trips'}
+            {tripsFromUserCountry ? `Routes from ${user?.country}` : 'Featured Trips'}
           </h2>
           <p className="section-subtitle">
-            {user?.country 
-              ? `Top domestic connections and international routes starting from ${user.country}` 
-              : 'Quick access to the most popular destinations in Europe'}
+            {tripsFromUserCountry
+              ? `Domestic and international connections starting in ${user?.country}`
+              : 'A few connections from our timetable'}
           </p>
 
           <div className="routes-grid">
@@ -123,73 +171,33 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-
-
-      {/* Deals Section */}
-      <section className="deals-section">
-        <div className="section-container">
-          <div className="deals-column">
-            {/* Capital Explorer Deal Card */}
-            <div className="deal-card">
-              <div className="voucher-glow-shape voucher-shape-2" />
-              <div className="voucher-glow-shape voucher-shape-3" />
-              <div className="voucher-glow-shape voucher-shape-4" />
-              <div className="deal-card-header">
-                <h2 className="deal-card-section-title"><span className="text-brand-navy">Omnibus</span> offers</h2>
+      {/* Statistics Section: hidden until the timetable loads, and if it cannot be loaded */}
+      {networkStats && (
+        <section className="stats-section">
+          <div className="section-container">
+            <div className="stats-grid">
+              <div className="stat-item">
+                <div className="stat-number">{networkStats.routes}</div>
+                <div className="stat-label">Active Routes</div>
               </div>
-              <div className="deal-card-body">
-                <div className="deal-info">
-                  <h3>Capital Explorer Challenge</h3>
-                  <p className="deal-tagline">Collect capitals, earn a free journey!</p>
-                  <p className="deal-description">
-                    Embark on an Omnibus adventure across Europe. Travel to <strong>3 different capital cities</strong> within 3 months, collect your journey stamps, and we will give you a ticket for the <strong>4th trip absolutely free</strong>.
-                  </p>
-                </div>
-                <div className="deal-voucher-container">
-                  <div className="deal-voucher">
-                    <div className="voucher-badge">Travel Reward</div>
-                    <div className="voucher-amount">100% FREE</div>
-                    <div className="voucher-label">4th trip voucher</div>
-                    <button className="voucher-btn" type="button" onClick={() => handleQuickSearch('Prague', 'Budapest')}>
-                      Start Your Challenge
-                    </button>
-                  </div>
-                </div>
+              <div className="stat-item">
+                <div className="stat-number">{networkStats.cities}</div>
+                <div className="stat-label">Cities</div>
+              </div>
+              <div className="stat-item">
+                <div className="stat-number">{networkStats.countries}</div>
+                <div className="stat-label">Countries</div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
-
-      {/* Statistics Section */}
-      <section className="stats-section">
-        <div className="section-container">
-          <div className="stats-grid">
-            <div className="stat-item">
-              <div className="stat-number">100+</div>
-              <div className="stat-label">European Cities</div>
-            </div>
-            <div className="stat-item">
-              <div className="stat-number">53</div>
-              <div className="stat-label">Active Routes</div>
-            </div>
-            <div className="stat-item">
-              <div className="stat-number">19M+</div>
-              <div className="stat-label">Happy Travelers</div>
-            </div>
-            <div className="stat-item">
-              <div className="stat-number">250+</div>
-              <div className="stat-label">Daily Connections</div>
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Features Section */}
       <section className="features-section">
         <div className="features-container">
           <h2 className="section-title">Why Choose <span className="text-brand-navy">Omnibus</span></h2>
-          <p className="section-subtitle">Discover what makes us the preferred choice for millions of travelers</p>
+          <p className="section-subtitle">What you get when you book with Omnibus</p>
 
           <div className="features-grid">
             <div className="feature-card">
@@ -199,8 +207,8 @@ export const HomePage: React.FC = () => {
                   <path d="M12 6v12M15 9H11.5a2.5 2.5 0 0 0 0 5h2a2.5 2.5 0 0 1 0 5H9" />
                 </svg>
               </div>
-              <h3>Best Prices</h3>
-              <p>Competitive prices with no hidden fees. Save money on every trip.</p>
+              <h3>Clear Prices</h3>
+              <p>The fare in search results is the fare you pay. A panoramic front-row seat costs extra, and the seat map shows how much.</p>
             </div>
 
             <div className="feature-card">
@@ -231,8 +239,8 @@ export const HomePage: React.FC = () => {
                   <path d="M 30,71 A 3,3 0 0 0 24,71 V 81 C 24,85.4 27.6,89 32,89 H 68 C 72.4,89 76,85.4 76,81 V 71 A 3,3 0 0 0 70,71 V 77 C 70,79.8 67.8,82 65,82 H 35 C 32.2,82 30,79.8 30,77 Z" />
                 </svg>
               </div>
-              <h3>Comfort First</h3>
-              <p>Modern buses with spacious seats, WiFi, and power outlets.</p>
+              <h3>Choose Your Seat</h3>
+              <p>Pick a seat for every passenger on the coach plan when you book.</p>
             </div>
 
             <div className="feature-card">
@@ -243,8 +251,8 @@ export const HomePage: React.FC = () => {
                   <polyline points="12 6 12 12 16 14" />
                 </svg>
               </div>
-              <h3>On Time</h3>
-              <p>Reliable schedules with real-time tracking of your bus.</p>
+              <h3>Seats Held While You Pay</h3>
+              <p>Your seats stay reserved for 10 minutes while you complete the card payment.</p>
             </div>
 
             <div className="feature-card">
@@ -268,123 +276,40 @@ export const HomePage: React.FC = () => {
                 </svg>
               </div>
               <h3>Wide Network</h3>
-              <p>Travel to hundreds of destinations across Europe.</p>
+              <p>Routes from Lisbon to Kyiv and from Bergen to Sofia.</p>
             </div>
           </div>
         </div>
       </section>
 
 
-      {/* Video Section */}
+      {/* Fleet Section */}
       <section className="fleet-section">
         <div className="fleet-container">
           <div className="fleet-header">
             <h2 className="section-title">Our Fleet</h2>
-            <p className="section-subtitle">Take a look inside our modern and fully-equipped long-distance buses</p>
+            <p className="section-subtitle">This is the seat plan you choose from when you book</p>
           </div>
 
           <div className="fleet-content-grid">
-            <div className="fleet-video-column">
-              <div className="fleet-video-glow" />
-              <div className="fleet-video-wrapper">
-                <video
-                  ref={videoRef}
-                  src={videoSrc || undefined}
-                  poster={videoPoster}
-                  preload="none"
-                  controls
-                  onPlay={() => setIsVideoPlaying(true)}
-                  onPause={() => setIsVideoPlaying(false)}
-                  onEnded={() => setIsVideoPlaying(false)}
-                  className="fleet-video"
-                />
-                <div 
-                  className="fleet-video-click-overlay" 
-                  onClick={handleVideoClick}
-                >
-                  <div className={`fleet-video-title ${isVideoPlaying ? 'fade-out' : ''}`}>
-                    2020 Setra S515 HD Walkaround
-                  </div>
-                </div>
+            <figure className="fleet-plan-column">
+              <div className="fleet-plan-card">
+                <CoachDeckPlan />
               </div>
-            </div>
+              <figcaption className="fleet-plan-facts">
+                <span><strong>53</strong> seats</span>
+                <span><strong>2+2</strong> layout</span>
+                <span>Panoramic front row</span>
+                <span>WC on board</span>
+              </figcaption>
+            </figure>
 
             <div className="fleet-text-column">
-              <h3>Setra S515 HD: The Comfort Standard</h3>
+              <h3>Setra S 515 HD</h3>
               <p className="fleet-description">
-                Experience a new level of travel comfort on our long-distance European routes.
-                The Setra S515 HD combines first-class engineering with premium amenities to ensure your journey is as relaxing as it is safe.
+                A 53-seat long-distance coach with a 2+2 layout. The four front-row seats have a panoramic view
+                and cost a little more. The WC is next to the middle door.
               </p>
-
-              <div className="fleet-features-list">
-                <div className="fleet-feature-item">
-                  <div className="fleet-feature-icon">
-                    <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M5 12.55a11 11 0 0 1 14.08 0" />
-                      <path d="M1.42 9a16 16 0 0 1 21.16 0" />
-                      <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-                      <line x1="12" y1="20" x2="12.01" y2="20" />
-                    </svg>
-                  </div>
-                  <div className="fleet-feature-text">
-                    <h4>High-speed Wi-Fi</h4>
-                    <p>Stay connected, work, or stream content seamlessly.</p>
-                  </div>
-                </div>
-
-                <div className="fleet-feature-item">
-                  <div className="fleet-feature-icon">
-                    <svg viewBox="18 16 131 133" width="20" height="20" fill="none">
-                      <g transform="translate(0.000000,165.000000) scale(0.100000,-0.100000)" fill="currentColor" stroke="none">
-                        <path d="M280 1410 c-19 -19 -20 -33 -20 -434 l0 -415 26 -20 c25 -20 39 -21 238 -21 200 0 214 1 234 20 22 21 22 22 22 435 0 402 -1 416 -20 435 -19 19 -33 20 -240 20 -207 0 -221 -1 -240 -20z m290 -40 c0 -5 -22 -10 -50 -10 -27 0 -50 5 -50 10 0 6 23 10 50 10 28 0 50 -4 50 -10z m180 -380 l0 -330 -230 0 -230 0 0 330 0 330 230 0 230 0 0 -330z m-206 -376 c9 -8 16 -19 16 -24 0 -11 -29 -40 -40 -40 -5 0 -16 10 -24 22 -14 20 -14 24 1 40 20 22 27 22 47 2z"/>
-                        <path d="M492 1082 c-39 -59 -72 -110 -72 -114 0 -5 18 -8 41 -8 34 0 39 -3 35 -17 -16 -54 -28 -113 -24 -124 4 -12 148 183 148 201 0 5 -18 10 -40 10 -46 0 -46 0 -24 82 8 33 14 64 12 69 -2 4 -36 -40 -76 -99z"/>
-                        <path d="M986 1334 c-24 -23 -24 -385 0 -408 8 -9 20 -16 25 -16 12 0 12 23 -1 36 -7 7 -9 77 -8 190 l3 179 170 0 170 0 3 -179 c1 -113 -1 -183 -8 -190 -13 -13 -13 -36 -1 -36 5 0 17 7 25 16 24 23 24 385 0 408 -13 13 -45 16 -189 16 -144 0 -176 -3 -189 -16z"/>
-                        <path d="M1107 1214 c-13 -13 -7 -71 8 -84 19 -16 28 4 23 51 -3 32 -17 46 -31 33z"/>
-                        <path d="M1217 1213 c-10 -10 -8 -81 2 -87 18 -11 32 22 25 58 -6 35 -14 43 -27 29z"/>
-                        <path d="M1052 1082 c-9 -7 -12 -47 -10 -168 l3 -159 130 0 130 0 3 159 c2 121 -1 161 -10 168 -7 4 -62 8 -123 8 -60 0 -116 -4 -123 -8z"/>
-                        <path d="M1130 692 c0 -35 4 -52 15 -56 12 -4 15 -29 15 -133 0 -70 -5 -144 -10 -164 -15 -54 -51 -101 -95 -126 -37 -21 -52 -23 -215 -23 -163 0 -178 2 -215 23 -26 14 -48 37 -62 67 -27 51 -30 115 -8 124 11 4 15 20 15 56 l0 50 -50 0 -50 0 0 -50 c0 -30 5 -52 13 -57 8 -4 17 -30 20 -57 13 -95 71 -163 160 -187 24 -6 106 -9 201 -7 173 3 211 13 263 70 51 54 63 103 63 258 0 134 2 147 21 163 15 13 19 27 17 55 -3 37 -4 37 -50 40 l-48 3 0 -49z"/>
-                      </g>
-                    </svg>
-                  </div>
-                  <div className="fleet-feature-text">
-                    <h4>USB & Power Outlets</h4>
-                    <p>Keep all your devices fully charged throughout the ride.</p>
-                  </div>
-                </div>
-
-                <div className="fleet-feature-item">
-                  <div className="fleet-feature-icon">
-                    <svg viewBox="20 10 232 252" width="20" height="20" fill="none">
-                      <g transform="translate(0.000000,272.000000) scale(0.100000,-0.100000)" fill="currentColor" stroke="none">
-                        <path d="M1008 2614 c-33 -17 -49 -46 -77 -137 -24 -80 -20 -115 20 -153 22 -21 41 -28 84 -32 l55 -4 0 -78 0 -77 -102 -5 c-63 -4 -118 -12 -141 -22 -45 -20 -109 -76 -136 -119 -19 -31 -146 -448 -195 -640 -35 -135 -41 -231 -26 -412 l13 -156 41 -21 c23 -11 67 -40 99 -64 33 -24 69 -44 80 -44 12 0 90 13 172 30 207 40 307 51 471 52 183 0 307 -15 531 -62 51 -11 104 -20 117 -20 13 0 50 20 83 44 32 24 76 53 99 64 l41 21 13 156 c15 181 9 277 -26 412 -49 192 -176 609 -195 640 -27 43 -91 99 -136 119 -23 10 -78 18 -140 22 l-103 5 0 77 0 78 55 4 c64 5 109 39 119 89 5 29 -23 138 -50 191 -29 56 -42 58 -406 58 -275 -1 -338 -3 -360 -16z m532 -404 l0 -80 -170 0 -170 0 0 80 0 80 170 0 170 0 0 -80z m32 -390 c80 -25 156 -74 181 -118 26 -45 43 -114 66 -277 21 -146 51 -488 51 -581 l0 -54 -53 0 -53 0 -12 190 c-13 202 -44 469 -68 585 -17 80 -36 105 -105 134 -144 62 -411 39 -488 -43 -37 -39 -81 -330 -103 -676 l-12 -190 -54 0 -55 0 7 138 c12 242 49 564 78 681 25 101 64 148 163 192 116 52 324 60 457 19z"/>
-                        <path d="M355 665 c-47 -17 -82 -57 -91 -103 -7 -36 11 -195 27 -248 5 -17 22 -42 37 -56 21 -21 277 -157 355 -190 16 -7 17 8 17 230 l0 238 -35 13 c-19 6 -53 28 -77 47 -83 70 -162 94 -233 69z"/>
-                        <path d="M2290 671 c-46 -10 -87 -32 -139 -75 -23 -19 -57 -41 -76 -47 l-35 -13 0 -238 0 -238 28 12 c15 7 92 46 172 87 143 72 182 98 202 135 11 21 38 184 38 236 0 95 -89 161 -190 141z"/>
-                        <path d="M1160 614 c-48 -6 -311 -53 -332 -60 -17 -5 -18 -26 -18 -250 l0 -244 560 0 560 0 0 244 c0 224 -1 245 -17 250 -10 3 -81 17 -158 32 -118 22 -172 27 -350 29 -115 2 -226 1 -245 -1z"/>
-                      </g>
-                    </svg>
-                  </div>
-                  <div className="fleet-feature-text">
-                    <h4>Adjustable Seats</h4>
-                    <p>Spacious seating with extra legroom for maximum comfort.</p>
-                  </div>
-                </div>
-
-                <div className="fleet-feature-item">
-                  <div className="fleet-feature-icon">
-                    <svg viewBox="15 25 170 160" width="20" height="20" fill="none">
-                      <g transform="translate(0.000000,200.000000) scale(0.100000,-0.100000)" fill="currentColor" stroke="none">
-                        <path d="M1222 1673 c-46 -25 -86 -52 -89 -60 -6 -15 9 -114 28 -185 10 -40 25 -46 78 -31 22 5 23 9 17 54 -4 27 -4 49 0 49 20 0 110 -68 156 -119 63 -68 110 -153 132 -237 20 -78 20 -213 1 -289 -46 -176 -189 -328 -368 -390 -62 -21 -62 -22 -61 -59 2 -58 14 -63 91 -38 189 61 350 217 419 405 104 289 -7 619 -266 786 l-61 40 30 16 c17 8 31 22 31 31 0 24 -29 74 -43 74 -6 -1 -49 -21 -95 -47z"/>
-                        <path d="M773 1626 c-136 -51 -271 -161 -342 -279 -185 -311 -93 -711 207 -905 l63 -41 -30 -16 c-17 -8 -31 -22 -31 -31 0 -21 29 -74 40 -74 20 0 182 93 187 108 6 14 -9 113 -28 185 -10 39 -25 45 -78 30 -22 -5 -23 -9 -17 -54 4 -27 4 -49 0 -49 -20 0 -110 68 -156 119 -63 68 -110 153 -132 237 -20 78 -20 213 -1 289 46 175 187 325 368 390 67 24 76 39 58 88 -13 33 -27 33 -108 3z"/>
-                        <path d="M957 1424 c-4 -4 -7 -48 -7 -98 l0 -91 -38 -16 -37 -16 -67 65 c-63 61 -69 65 -93 54 -14 -6 -31 -23 -37 -37 -11 -24 -7 -30 54 -93 l65 -67 -16 -37 -16 -37 -95 -3 -95 -3 0 -45 0 -45 95 -3 95 -3 16 -37 16 -37 -65 -67 c-61 -63 -65 -69 -54 -93 6 -14 23 -31 37 -37 24 -11 30 -7 93 54 l67 65 37 -16 37 -16 3 -95 3 -95 45 0 45 0 3 95 3 95 37 16 37 16 67 -65 c63 -61 69 -65 93 -54 14 6 31 23 37 37 11 24 7 30 -54 93 l-65 67 16 37 16 37 95 3 95 3 0 45 0 45 -95 3 -95 3 -16 37 -16 37 65 67 c61 63 65 69 54 93 -6 14 -23 31 -37 37 -24 11 -30 7 -93 -54 l-67 -65 -37 16 -37 16 -3 95 -3 95 -40 3 c-23 2 -44 0 -48 -4z m100 -303 c96 -44 102 -190 11 -237 -76 -39 -160 -9 -192 69 -20 47 -20 47 0 95 15 38 28 51 64 70 53 27 63 27 117 3z"/>
-                      </g>
-                    </svg>
-                  </div>
-                  <div className="fleet-feature-text">
-                    <h4>Climate Control</h4>
-                    <p>Individually controlled ventilation and temperature settings.</p>
-                  </div>
-                </div>
-              </div>
             </div>
           </div>
         </div>

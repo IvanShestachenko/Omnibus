@@ -283,9 +283,6 @@
 }
 
 .bus-details-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   padding-left: 24px;
   /* same left offset as stops */
 }
@@ -295,24 +292,6 @@
   color: var(--text-secondary);
   /* default grey */
   font-weight: var(--font-semibold);
-}
-
-.trip-features-icons {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.feature-icon-badge-only {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  background: var(--primary-light);
-  color: var(--primary);
-  border-radius: var(--radius-sm);
-  transition: all var(--transition-fast);
 }
 
 
@@ -1092,16 +1071,7 @@
   }
 
   .bus-details-row {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-sm);
     padding-left: 12px;
-  }
-
-  .trip-features-icons {
-    width: 100%;
-    justify-content: flex-start;
-    flex-wrap: wrap;
   }
 
   .passenger-input-row {

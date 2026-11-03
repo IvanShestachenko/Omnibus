@@ -87,7 +87,7 @@ function App() {
             <ScrollToHash />
             <Header />
             <main className="main">
-              <Suspense fallback={<div className="page">Loading…</div>}>
+              <Suspense fallback={<div className="page route-loading">Loading…</div>}>
                 <Routes>
                 {/* Public routes */}
                 <Route path="/" element={<HomePage />} />

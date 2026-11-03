@@ -40,6 +40,20 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             @Param("paymentToken") UUID paymentToken,
             @Param("userId") Long userId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+            """
+            select payment
+            from Payment payment
+            where payment.externalTransactionId = :externalTransactionId
+            """)
+    Optional<Payment> findByExternalTransactionIdForUpdate(
+            @Param("externalTransactionId") String externalTransactionId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select payment from Payment payment where payment.paymentToken = :paymentToken")
+    Optional<Payment> findByPaymentTokenForUpdate(@Param("paymentToken") UUID paymentToken);
+
     boolean existsByReservationIdAndStatusIn(
             Long reservationId, Collection<PaymentStatus> statuses);
 

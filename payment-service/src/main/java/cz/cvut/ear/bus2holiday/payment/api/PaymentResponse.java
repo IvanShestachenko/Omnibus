@@ -15,7 +15,8 @@ public record PaymentResponse(
         PaymentStatus status,
         NextAction nextAction,
         OffsetDateTime createdAt,
-        OffsetDateTime paidAt) {
+        OffsetDateTime paidAt,
+        String clientSecret) {
 
     public enum NextAction {
         CONFIRM_PAYMENT,
@@ -23,6 +24,14 @@ public record PaymentResponse(
     }
 
     static PaymentResponse from(PaymentSnapshot payment) {
+        return from(payment, null);
+    }
+
+    /**
+     * @param clientSecret the provider secret the browser confirms the session with; only ever
+     *     passed for the payment's authenticated owner
+     */
+    static PaymentResponse from(PaymentSnapshot payment, String clientSecret) {
         NextAction nextAction =
                 payment.status() == PaymentStatus.PENDING
                         ? NextAction.CONFIRM_PAYMENT
@@ -35,6 +44,12 @@ public record PaymentResponse(
                 payment.status(),
                 nextAction,
                 payment.createdAt(),
-                payment.paidAt());
+                payment.paidAt(),
+                nextAction == NextAction.CONFIRM_PAYMENT ? clientSecret : null);
+    }
+
+    @Override
+    public String toString() {
+        return "PaymentResponse[paymentToken=" + paymentToken + ", status=" + status + "]";
     }
 }

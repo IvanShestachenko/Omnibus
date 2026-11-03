@@ -17,7 +17,8 @@ public class PaymentOperationException extends RuntimeException {
         CORE_UNAVAILABLE,
         CORE_TIMEOUT,
         GATEWAY_BAD_RESPONSE,
-        GATEWAY_UNAVAILABLE
+        GATEWAY_UNAVAILABLE,
+        PAYMENT_NOT_CONFIGURED
     }
 
     private final Reason reason;

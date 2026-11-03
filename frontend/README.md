@@ -131,8 +131,9 @@ This file describes the project's goal, motivation, tech stack, and structural d
 - **Graphics — Canvas:**
   - [src/components/common/ParallaxBanner/ParallaxBanner.tsx](src/components/common/ParallaxBanner/ParallaxBanner.tsx#L398) — HTML5 `<canvas>` rendering WebGL animated parallax layers.
   - [src/pages/RegisterPage.tsx](src/pages/RegisterPage.tsx#L131-L155) & [src/pages/ProfilePage.tsx](src/pages/ProfilePage.tsx#L164-L187) — A virtual canvas is instantiated programmatically in JS (`document.createElement('canvas')`) to resize and compress uploaded avatar files into JPEG base64 strings.
-- **Media — Audio/Video:**
-  - [src/pages/HomePage.tsx](src/pages/HomePage.tsx#L297-L306) — Embedded HTML5 `<video>` displaying the Setra bus walkaround.
+- **Graphics — SVG (fleet):**
+  - [src/components/common/CoachDeckPlan/CoachDeckPlan.tsx](src/components/common/CoachDeckPlan/CoachDeckPlan.tsx) — Inline SVG seating plan of the coach in the "Our Fleet" section, generated from the fleet's seat layout.
+  - [src/components/layout/Header/OmnibusLogo.tsx](src/components/layout/Header/OmnibusLogo.tsx) — The logo as inline SVG with CSS-animated speed lines (off under reduced motion).
 - **Form Elements & Validation:**
   - [src/pages/RegisterPage.tsx](src/pages/RegisterPage.tsx#L354) — Focus optimization using the `autoFocus` property on the input fields.
   - [src/pages/RegisterPage.tsx](src/pages/RegisterPage.tsx#L340-L385) — Native form validations (`type="email"`, `type="password"`, `required`, `minLength`) integrated with custom real-time JavaScript validation state.

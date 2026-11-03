@@ -53,7 +53,20 @@ payment:
     connect-timeout: ${CORE_CONNECT_TIMEOUT:1s}
     read-timeout: ${CORE_READ_TIMEOUT:3s}
   gateway:
-    provider: ${PAYMENT_GATEWAY_PROVIDER:mock}
+    # none (default): payment requests are refused with PAYMENT_NOT_CONFIGURED.
+    # stripe: needs STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY.
+    provider: ${PAYMENT_GATEWAY_PROVIDER:none}
+    stripe:
+      secret-key: ${STRIPE_SECRET_KEY:}
+      publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
+      api-base: ${STRIPE_API_BASE:https://api.stripe.com}
+      api-version: ${STRIPE_API_VERSION:2025-03-31.basil}
+      connect-timeout: ${STRIPE_CONNECT_TIMEOUT:2s}
+      read-timeout: ${STRIPE_READ_TIMEOUT:10s}
+      # Signing secret (whsec_...) of the endpoint registered for
+      # POST /api/payments/webhooks/stripe. Blank: that endpoint answers 503.
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      webhook-tolerance: ${STRIPE_WEBHOOK_TOLERANCE:5m}
   refunds:
     commands:
       enabled: ${PAYMENT_REFUND_COMMANDS_ENABLED:false}

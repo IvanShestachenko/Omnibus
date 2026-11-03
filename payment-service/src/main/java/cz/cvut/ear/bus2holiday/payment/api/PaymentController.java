@@ -1,7 +1,7 @@
 package cz.cvut.ear.bus2holiday.payment.api;
 
-import cz.cvut.ear.bus2holiday.payment.application.InitiatedPayment;
 import cz.cvut.ear.bus2holiday.payment.application.PaymentApplicationService;
+import cz.cvut.ear.bus2holiday.payment.application.PaymentInitiation;
 import cz.cvut.ear.bus2holiday.payment.application.PaymentSnapshot;
 
 import jakarta.validation.Valid;
@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,18 +28,30 @@ public class PaymentController {
         this.paymentService = paymentService;
     }
 
+    @GetMapping("/config")
+    public PaymentConfigResponse configuration() {
+        return paymentService
+                .clientConfiguration()
+                .map(
+                        settings ->
+                                new PaymentConfigResponse(
+                                        true, settings.provider(), settings.publishableKey()))
+                .orElseGet(PaymentConfigResponse::disabled);
+    }
+
     @PostMapping
     public ResponseEntity<PaymentResponse> initiate(
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreatePaymentRequest request) {
         Long userId = currentUserId(jwt);
-        InitiatedPayment result =
+        PaymentInitiation result =
                 paymentService.initiate(
                         userId,
                         request.reservationId(),
                         request.paymentMethodId());
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
-        return ResponseEntity.status(status).body(PaymentResponse.from(result.payment()));
+        return ResponseEntity.status(status)
+                .body(PaymentResponse.from(result.payment(), result.clientSecret()));
     }
 
     @PostMapping("/confirm")

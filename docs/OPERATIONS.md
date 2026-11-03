@@ -33,6 +33,9 @@ The backend has no packaged database password or JWT signing key. Set:
 - Payment Service uses `PAYMENT_RESERVATIONS_ENABLED`, `PAYMENT_RESERVATIONS_TOPIC`,
   `PAYMENT_RESERVATIONS_RETRY_TOPIC`, and one stable `PAYMENT_RESERVATIONS_CONSUMER_GROUP_ID`
   shared by all replicas when reservation-closure reconciliation is enabled;
+- Payment Service optionally uses `STRIPE_WEBHOOK_SECRET`, the `whsec_...` signing secret of the
+  registered webhook endpoint, and `STRIPE_WEBHOOK_TOLERANCE` (default `5m`); see
+  [Stripe webhooks](#stripe-webhooks);
 - API Gateway uses `BACKEND_URI` for the broad `/api/**` route and `PAYMENT_SERVICE_URI` for the
   higher-priority `/api/payments/**` route;
 - optional `PORT`; local Maven defaults to `8081`, while the container defaults to `8080`.
@@ -236,10 +239,12 @@ While `openSession` is in flight, closure handling deliberately leaves the no-se
 `PENDING`; the delayed retry and the post-attachment Core check reconcile it once the provider ID
 is visible. Provider cancellation is an authoritative port contract: ambiguous or
 already-successful cancellation must fail and be reconciled, never be reported locally as
-cancelled. The deterministic mock rejects cancellation for its potentially successful scenario
-and acknowledges it only for the terminal-decline scenario. A real adapter still requires
-provider webhooks or an operator reconciliation path for a process crash between remote session
-creation and recording its ID.
+cancelled. The Stripe adapter cancels the PaymentIntent and treats an already-cancelled intent as
+success; Stripe refuses to cancel a succeeded intent, and that refusal surfaces as a failure. A
+process crash between remote session creation and recording its ID is repaired by the
+`payment_intent.created` webhook, which attaches the ID so this retry can cancel the intent (see
+[Stripe webhooks](#stripe-webhooks)). Without `STRIPE_WEBHOOK_SECRET` that crash still needs an
+operator to attach or cancel the intent by hand.
 
 Core enforces the hard deadline again when consuming `Payment.COMPLETED`. Under the reservation
 row lock it compares the payment's `paid_at` with `created_at + 10 minutes`. A late success changes
@@ -289,8 +294,8 @@ already closed; the CDC consumer then decides whether to confirm or compensate. 
 persisted as `FAILED`. Only a non-terminal `REQUIRES_ACTION` result performs another Core eligibility
 check. A Core rejection or outage leaves that payment `PENDING`: local `CANCELLED` would be unsafe
 until a provider adapter can prove that the remote session was cancelled and can no longer succeed.
-The current mock returns a terminal result from retrieval, so remote cancellation remains a blocker
-for a real provider rather than for this teaching flow.
+With Stripe, a PaymentIntent the customer never confirmed stays `REQUIRES_ACTION`, so these
+payments stay `PENDING` until the reservation-closure flow cancels the intent remotely.
 
 All backend replicas share the stable `omnibus-booking-payment-confirmation-v1` group. With the
 teaching topic's single partition, one pod processes a record and the others are failover consumers.
@@ -362,6 +367,121 @@ The same restriction applies to an incompatible future change to the receipt con
 backend pods briefly share the payment consumer group. Such a change requires a backward-compatible
 consumer or a staged maintenance rollout that temporarily disables payment initiation. Ordinary
 compatible releases can keep the Gateway route enabled.
+
+## Stripe webhooks
+
+`/api/payments/confirm` records a payment only if the browser comes back after confirming the
+PaymentIntent. Stripe webhooks record it when the browser does not: the tab was closed after
+3-D Secure, or Payment Service stopped between creating the intent and storing its ID. They are
+optional. Without `STRIPE_WEBHOOK_SECRET` the endpoint answers `503 WEBHOOK_NOT_CONFIGURED`, and
+with `PAYMENT_GATEWAY_PROVIDER=stripe` the service logs a warning at startup.
+
+### Endpoint and verification
+
+`POST /api/payments/webhooks/stripe` reaches Payment Service through the Gateway's existing
+`/api/payments/**` route. Both the Gateway and Payment Service let exactly this path, and only
+`POST`, through without a JWT; every other payment path, and `GET` on this one, still needs a
+passenger token. Payment Service's chain for the path has no resource server, so a stray
+`Authorization` header does not fail a delivery.
+
+The request is authenticated by `Stripe-Signature` instead. Payment Service computes HMAC-SHA256
+of `<t>.<raw body>` with the signing secret and compares it in constant time with every `v1`
+signature in the header. There is one per active secret while a rolled secret is still valid. The
+`v0` signature of test events is ignored. A signed timestamp more than `STRIPE_WEBHOOK_TOLERANCE`
+(default `5m`) from the pod's clock is refused, which stops a captured request from being replayed
+later. Stripe signs every retry afresh, so its own retries are not affected; keep the node clocks
+NTP-synchronised. A failed check answers `400 WEBHOOK_SIGNATURE_INVALID` and changes nothing. The
+log line names the reason (`MISSING_HEADER`, `MALFORMED_HEADER`, `NO_MATCHING_SIGNATURE`,
+`TIMESTAMP_OUTSIDE_TOLERANCE`) and never the payload. Stripe also publishes its sender IP ranges;
+this deployment does not allowlist them and relies on the signature alone.
+
+### Events
+
+| Event | Effect on a `PENDING` payment |
+|---|---|
+| `payment_intent.succeeded` | `COMPLETED`; Core then confirms or compensates through the payment CDC flow |
+| `payment_intent.payment_failed` | `FAILED` |
+| `payment_intent.canceled` | `CANCELLED` |
+| `payment_intent.created` | no status change; attaches the intent ID to a payment that lost it |
+
+These are the transitions `/confirm` applies, through the same code. A payment that is no longer
+`PENDING` keeps its status, so whichever of `/confirm` and the webhook arrives first decides, and a
+late or out-of-order event changes nothing. Other event types are answered `200 IGNORED`.
+
+The payment is found by `external_transaction_id`. If no payment has that ID, Payment Service uses
+the `payment_token` it put in the intent's metadata. A payment found that way adopts the intent ID
+only while it is `PENDING`, has no ID yet, and matches the intent's amount and currency. That case
+is the crash between `openSession` and storing the ID: the browser never received a client secret,
+so the intent is never confirmed and `payment_intent.created` is the only event Stripe sends for
+it. Once the ID is attached, the reservation-closure retry that was waiting for it (see
+[Reservation closure and payment reconciliation](#reservation-closure-and-payment-reconciliation))
+cancels the intent with Stripe and the payment locally.
+
+### Idempotency and responses
+
+Each event ID is inserted into `payment_service.processed_stripe_events` in the same transaction as
+the payment change. A redelivery of a processed event answers `200 DUPLICATE` and changes nothing.
+A failure rolls both back and answers `500`, so Stripe delivers the event again: three times over a
+few hours in a sandbox, for up to three days in live mode. The table is not pruned automatically;
+rows older than Stripe's retry window can be deleted. It is not in the Debezium table list, so it
+never reaches Kafka.
+
+| Response | Meaning |
+|---|---|
+| `200` `{"outcome": "PROCESSED"}` | applied; a payment that was already terminal kept its status |
+| `200` `{"outcome": "DUPLICATE"}` | this event ID was processed before |
+| `200` `{"outcome": "UNMATCHED"}` | no payment matches the intent |
+| `200` `{"outcome": "IGNORED"}` | the event type is not handled |
+| `400` | signature missing, invalid, or stale; or a signed body that is not a usable event |
+| `503 WEBHOOK_NOT_CONFIGURED` | no `STRIPE_WEBHOOK_SECRET` |
+
+The Dashboard shows each response under the endpoint's **Event deliveries**.
+
+Two cases are logged at `ERROR`, because retrying cannot fix them and they need a person:
+`payment_intent.succeeded` for an intent that carries an Omnibus `payment_token` but matches no
+payment, and for a payment that had already ended as `FAILED` or `CANCELLED`. Either way money was
+taken without a completed payment; reconcile it by hand, for example by refunding it in the Stripe
+Dashboard. An intent without an Omnibus `payment_token`, such as one from `stripe trigger` or from
+another integration on the same account, is logged at `INFO` only.
+
+### Registering the endpoint (test mode)
+
+1. In the Stripe Dashboard, switch to test mode, open **Workbench → Webhooks**, and choose
+   **Create an event destination**.
+2. Choose **Your account** and the **Snapshot** payload; thin events are not supported. Choose the
+   API version `2025-03-31.basil`, which matches the default `STRIPE_API_VERSION`.
+3. Select the four events in the table above.
+4. Choose **Webhook endpoint** and enter `https://<INGRESS_HOST>/api/payments/webhooks/stripe`.
+   Traefik already publishes `/api` through the Gateway, so the ingress needs no change.
+5. Reveal the signing secret (`whsec_...`).
+
+On k3s, add the secret to the existing `omnibus-stripe-secret` and restart the pods, which read it
+at startup. `kubectl create` cannot add a key to an existing Secret, so render and apply it with
+all three keys:
+
+```bash
+kubectl create secret generic omnibus-stripe-secret -n omnibus \
+  --from-literal=secret-key=sk_test_... \
+  --from-literal=publishable-key=pk_test_... \
+  --from-literal=webhook-secret=whsec_... \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart deployment/payment-service -n omnibus
+```
+
+The `webhook-secret` key is optional in the Deployment, so a pod without it still starts.
+
+With Docker Compose, set `STRIPE_WEBHOOK_SECRET` in `.env` and run
+`docker compose up -d payment-service`. A local stack has no public HTTPS URL, so forward events
+with the Stripe CLI instead of registering an endpoint:
+
+```bash
+stripe listen --forward-to localhost:8080/api/payments/webhooks/stripe
+```
+
+It prints a `whsec_...` secret that is valid while it runs. `stripe trigger payment_intent.succeeded`
+then sends a correctly signed event, which is answered `200 UNMATCHED` because no Omnibus payment
+owns it. A test payment through the booking page produces real events; their outcomes appear in
+the CLI output and in the Payment Service log.
 
 ## Refund command CDC flow
 

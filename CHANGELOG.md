@@ -28,6 +28,68 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.13.1] — 2026-11-03
+
+### Fixed
+- `deploy-oracle` extracted each release over the previous tree on the demo host, so files removed
+  from Git stayed there and still reached the image builds. v0.13.0 was never deployed: Payment
+  Service did not compile because `MockPaymentGateway.java`, which that release moved to test
+  sources, was still in `payment-service/src/main`. The job now deletes the source directories the
+  builds read (`src`, `gateway/src`, `payment-service/src`, `frontend/src`, `frontend/public`)
+  before extracting; `.env`, `.local/` and the rest of the host tree are left alone.
+
+---
+
+## [0.13.0] — 2026-11-03
+
+### Added
+- Card payments through Stripe. Payment Service gets `StripePaymentGateway` (PaymentIntents API,
+  pinned `Stripe-Version`, an idempotency key on every write), chosen with
+  `PAYMENT_GATEWAY_PROVIDER=stripe|none`. With `stripe`, the payment step collects the card with
+  Stripe's Payment Element, 3-D Secure runs in the browser, and `/confirm` reads the result from
+  Stripe before the existing CDC settlement confirms the booking.
+- `POST /api/payments/webhooks/stripe` records the outcome of a payment whose browser never came
+  back. It is authenticated by `Stripe-Signature` (HMAC-SHA256 with `STRIPE_WEBHOOK_SECRET`,
+  five-minute tolerance) instead of a JWT, handles `payment_intent.succeeded`, `payment_failed`,
+  `canceled` and `created`, and is idempotent per event ID through
+  `payment_service.processed_stripe_events` (Flyway V3). Without the secret it answers
+  `503 WEBHOOK_NOT_CONFIGURED`.
+- Payment Service's first tests: 63 unit tests over the Stripe adapter, the not-configured guard,
+  provider selection and the webhook handling.
+
+### Changed
+- The default provider is `none` in Compose and k3s. `GET /api/payments/config` then answers
+  `{"enabled": false}`, the payment step says that online payment is not set up and nothing will be
+  charged, and `POST /api/payments` is refused with `503 PAYMENT_NOT_CONFIGURED` before anything is
+  stored. A deployment without Stripe keys cannot take payments.
+- Our Fleet shows an inline SVG seating plan built from the fleet's seat layout (53 seats in 2+2, a
+  panoramic front row, a WC and a middle door) instead of a 40.7 MB third-party walkaround video.
+- The hero paints a still frame first (AVIF/WebP with `srcset`, preloaded on `/` only) and loads the
+  WebGL layers after it; the logo is an animated inline SVG instead of a 797 KB PNG, with the
+  animation off under `prefers-reduced-motion`. On the home page, simulated mobile LCP went from 6.46 s to 2.20 s and
+  CLS from 0.73 to 0.
+- The home page keeps to what the system backs: its statistics are counted from the public
+  `/routes` and `/terminals` endpoints, "Popular Trips" is "Featured Trips" because the list is
+  hand-picked, and "Why Choose Omnibus" describes what booking actually does.
+
+### Removed
+- The teaching payment scenarios (successful, declined with 402, timeout and retry). The mock
+  provider lives in test sources only.
+- Claims nothing in the system backs: the invented travel statistics, the Capital Explorer free-trip
+  offer, real-time tracking, and the Wi-Fi, USB and power outlet, adjustable seat and climate
+  control badges on the home page, search results and trip details.
+
+### Security
+- axios 1.20.0, follow-redirects 1.16.2 and zod 4.6.7 clear the high advisories that
+  `npm run audit:prod` reported.
+
+### Not verified
+- Stripe has not been run with real test-mode keys: the Payment Element, `confirmPayment`, 3-D
+  Secure and a real webhook delivery still need a manual pass. Demo payments stored with `mock_pi_*`
+  IDs count as invalid under Stripe.
+
+---
+
 ## [0.12.2] — 2026-09-02
 
 ### Added

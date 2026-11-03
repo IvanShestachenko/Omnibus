@@ -5,7 +5,8 @@ public class PaymentGatewayException extends RuntimeException {
     public enum Reason {
         INVALID_PAYMENT_METHOD,
         INVALID_SESSION,
-        UNAVAILABLE
+        UNAVAILABLE,
+        NOT_CONFIGURED
     }
 
     private final Reason reason;
