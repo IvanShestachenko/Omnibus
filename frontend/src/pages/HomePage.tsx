@@ -7,9 +7,8 @@ import layer1Img from '../assets/layer_1_cut.webp';
 import layer2Img from '../assets/layer_2_cut.webp';
 import layer3Img from '../assets/layer_3_cut.webp';
 import layer4Img from '../assets/layer_4_cut.webp';
-import fleetVideo from '../assets/2020_Setra_S515_HD_Walkaround.mp4';
-import videoPoster from '../assets/video_poster.webp';
 import { ParallaxBanner } from '../components/common/ParallaxBanner/ParallaxBanner';
+import { CoachDeckPlan } from '../components/common/CoachDeckPlan/CoachDeckPlan';
 import './HomePage.css';
 
 const backupTrips: TripInfo[] = [
@@ -21,27 +20,8 @@ const backupTrips: TripInfo[] = [
 
 export const HomePage: React.FC = () => {
   const { user } = useAuth();
-  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
-  const [videoSrc, setVideoSrc] = useState<string>('');
   const { formatPrice } = useCurrency();
   const [popularTrips, setPopularTrips] = useState<TripInfo[]>(backupTrips);
-  const videoRef = React.useRef<HTMLVideoElement>(null);
-
-  const handleVideoClick = () => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (!videoSrc) {
-      setVideoSrc(fleetVideo);
-      video.src = fleetVideo;
-      video.load();
-      void video.play().catch(() => setIsVideoPlaying(false));
-    } else if (video.paused) {
-      void video.play().catch(() => setIsVideoPlaying(false));
-    } else {
-      video.pause();
-    }
-  };
 
   useEffect(() => {
     const fetchPopularTrips = async () => {
@@ -275,7 +255,7 @@ export const HomePage: React.FC = () => {
       </section>
 
 
-      {/* Video Section */}
+      {/* Fleet Section */}
       <section className="fleet-section">
         <div className="fleet-container">
           <div className="fleet-header">
@@ -284,30 +264,17 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="fleet-content-grid">
-            <div className="fleet-video-column">
-              <div className="fleet-video-glow" />
-              <div className="fleet-video-wrapper">
-                <video
-                  ref={videoRef}
-                  src={videoSrc || undefined}
-                  poster={videoPoster}
-                  preload="none"
-                  controls
-                  onPlay={() => setIsVideoPlaying(true)}
-                  onPause={() => setIsVideoPlaying(false)}
-                  onEnded={() => setIsVideoPlaying(false)}
-                  className="fleet-video"
-                />
-                <div 
-                  className="fleet-video-click-overlay" 
-                  onClick={handleVideoClick}
-                >
-                  <div className={`fleet-video-title ${isVideoPlaying ? 'fade-out' : ''}`}>
-                    2020 Setra S515 HD Walkaround
-                  </div>
-                </div>
+            <figure className="fleet-plan-column">
+              <div className="fleet-plan-card">
+                <CoachDeckPlan />
               </div>
-            </div>
+              <figcaption className="fleet-plan-facts">
+                <span><strong>53</strong> seats</span>
+                <span><strong>2+2</strong> layout</span>
+                <span>Panoramic front row</span>
+                <span>WC on board</span>
+              </figcaption>
+            </figure>
 
             <div className="fleet-text-column">
               <h3>Setra S515 HD: The Comfort Standard</h3>
