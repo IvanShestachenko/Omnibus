@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
+    "@stripe/react-stripe-js": "^7.0.0",
+    "@stripe/stripe-js": "^10.1.0",
     "axios": "^1.18.1",
     "qrcode.react": "^4.2.0",
     "react": "^19.2.3",
