@@ -53,7 +53,7 @@ export const Footer: React.FC = () => {
           <section className="footer-section">
             <h4>Travel</h4>
             <a href="/#search-panel" onClick={(e) => handleHashLinkClick(e, 'search-panel')}>Find Trips</a>
-            <a href="/#popular-routes" onClick={(e) => handleHashLinkClick(e, 'popular-routes')}>Popular Routes</a>
+            <a href="/#popular-routes" onClick={(e) => handleHashLinkClick(e, 'popular-routes')}>Featured Trips</a>
           </section>
 
           <section className="footer-section">

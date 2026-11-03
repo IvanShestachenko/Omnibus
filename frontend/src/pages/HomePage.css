@@ -329,6 +329,11 @@
   .hero-subtitle {
     font-size: 0.85rem;
   }
+
+  /* The feature cards carry full sentences, which a half-width phone column breaks word by word */
+  .features-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 
@@ -505,44 +510,6 @@
   line-height: 1.6;
 }
 
-.fleet-features-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.fleet-feature-item {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.fleet-feature-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
-  background-color: var(--primary-light);
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
-.fleet-feature-text h4 {
-  font-size: var(--text-sm);
-  font-weight: var(--font-bold);
-  color: var(--text-primary);
-  margin-bottom: 2px;
-}
-
-.fleet-feature-text p {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  line-height: 1.4;
-}
-
 /* Responsive grid for fleet section */
 @media (max-width: 1024px) {
   .fleet-content-grid {
@@ -551,230 +518,6 @@
   }
 
   .fleet-text-column {
-    text-align: center;
-  }
-
-  .fleet-feature-item {
-    text-align: left;
-  }
-}
-
-/* Deals Section */
-.deals-section {
-  padding: 24px var(--space-lg) 29px var(--space-lg);
-  background-color: #FFFFFF;
-  /* Pure White background for alternating layout */
-  text-align: center;
-}
-
-.deals-column {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  max-width: 960px;
-  margin: 0 auto;
-}
-
-.deal-card {
-  display: flex;
-  flex-direction: column;
-  background-color: #F6F9FE;
-  /* Light blue card background */
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  padding: 29px 32px;
-  gap: 24px;
-  text-align: left;
-  box-shadow: 0 12px 28px rgba(19, 41, 104, 0.24);
-  /* Rich shadow like trip search panel, does not react to hover */
-  position: relative;
-  overflow: hidden;
-  color: var(--secondary);
-}
-
-.deal-card-header {
-  width: 100%;
-  border-bottom: 1px solid var(--border-default);
-  padding-bottom: 18px;
-  margin-bottom: 7px;
-  position: relative;
-  z-index: 2;
-}
-
-.deal-card-section-title {
-  font-size: 2.2rem;
-  font-weight: var(--font-bold);
-  color: var(--secondary);
-  margin: 0;
-  text-align: left;
-}
-
-.deal-card-body {
-  display: flex;
-  gap: 32px;
-  align-items: flex-start;
-  width: 100%;
-  position: relative;
-  z-index: 2;
-}
-
-.deal-info {
-  flex: 1.3;
-}
-
-.deal-info h3 {
-  font-size: 1.6rem;
-  font-weight: var(--font-bold);
-  color: #2D3748;
-  margin-bottom: 8px;
-}
-
-.deal-tagline {
-  font-size: var(--text-base);
-  color: var(--secondary);
-  /* Navy blue color */
-  font-weight: var(--font-semibold);
-  margin-bottom: 12px;
-}
-
-.deal-description {
-  font-size: var(--text-sm);
-  color: var(--secondary);
-  line-height: 1.6;
-  margin: 0;
-}
-
-.deal-voucher-container {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  width: 100%;
-}
-
-.deal-voucher {
-  position: relative;
-  background-color: #FFFFFF;
-  /* White background for voucher widget */
-  border: 1px dashed rgba(19, 41, 104, 0.15);
-  border-radius: var(--radius-md);
-  padding: 24px;
-  width: 100%;
-  max-width: 320px;
-  text-align: center;
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-}
-
-/* Watermark geometric background shapes matching the screenshot */
-.voucher-glow-shape {
-  position: absolute;
-  background-color: rgba(250, 107, 107, 0.07);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.voucher-shape-1 {
-  width: 80px;
-  height: 80px;
-  top: -20px;
-  left: -20px;
-}
-
-.voucher-shape-2 {
-  width: 180px;
-  height: 180px;
-  bottom: -50px;
-  right: 140px;
-  background-color: rgba(30, 41, 59, 0.04);
-}
-
-.voucher-shape-3 {
-  width: 320px;
-  height: 320px;
-  top: -100px;
-  right: -60px;
-}
-
-.voucher-shape-4 {
-  width: 240px;
-  height: 240px;
-  bottom: -60px;
-  left: -60px;
-  background-color: rgba(30, 41, 59, 0.04);
-}
-
-.voucher-badge {
-  display: inline-block;
-  font-size: var(--text-xs);
-  font-weight: var(--font-bold);
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 8px;
-}
-
-.voucher-amount {
-  font-size: 2.2rem;
-  font-weight: var(--font-bold);
-  color: var(--primary);
-  /* Coral discount amount */
-  margin-bottom: 2px;
-  line-height: 1.1;
-}
-
-.voucher-label {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  margin-bottom: 16px;
-}
-
-.voucher-btn {
-  width: 100%;
-  height: 40px;
-  background-color: #F6F9FE;
-  border: 1px solid rgba(19, 41, 104, 0.1);
-  border-radius: var(--radius-md);
-  color: var(--secondary);
-  font-size: var(--text-sm);
-  font-weight: var(--font-semibold);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  position: relative;
-  z-index: 2;
-}
-
-.voucher-btn:hover {
-  background-color: #FFFFFF;
-  border-color: rgba(19, 41, 104, 0.25);
-  box-shadow: 0 4px 12px rgba(19, 41, 104, 0.08);
-  transform: translateY(-1px);
-}
-
-.voucher-footer {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  margin-top: 12px;
-  font-style: italic;
-}
-
-@media (max-width: 768px) {
-  .deal-card {
-    padding: 24px;
-    gap: 20px;
-  }
-
-  .deal-card-section-title {
-    font-size: 1.8rem;
-  }
-
-  .deal-card-body {
-    flex-direction: column;
-    gap: 24px;
-  }
-
-  .deal-info {
     text-align: center;
   }
 }
@@ -789,7 +532,7 @@
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: var(--space-xl);
   max-width: 1000px;
   margin: 0 auto;
@@ -837,8 +580,7 @@
 /* Responsive adjustments */
 @media (max-width: 768px) {
   .stats-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: var(--space-xl) var(--space-md);
+    gap: var(--space-md);
   }
 
   .stat-item:not(:last-child)::after {
