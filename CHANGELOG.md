@@ -28,6 +28,18 @@ than at the time. The module `pom.xml` files at those commits therefore still re
 
 ---
 
+## [0.13.1] — 2026-11-03
+
+### Fixed
+- `deploy-oracle` extracted each release over the previous tree on the demo host, so files removed
+  from Git stayed there and still reached the image builds. v0.13.0 was never deployed: Payment
+  Service did not compile because `MockPaymentGateway.java`, which that release moved to test
+  sources, was still in `payment-service/src/main`. The job now deletes the source directories the
+  builds read (`src`, `gateway/src`, `payment-service/src`, `frontend/src`, `frontend/public`)
+  before extracting; `.env`, `.local/` and the rest of the host tree are left alone.
+
+---
+
 ## [0.13.0] — 2026-11-03
 
 ### Added
