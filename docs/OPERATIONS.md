@@ -236,10 +236,10 @@ While `openSession` is in flight, closure handling deliberately leaves the no-se
 `PENDING`; the delayed retry and the post-attachment Core check reconcile it once the provider ID
 is visible. Provider cancellation is an authoritative port contract: ambiguous or
 already-successful cancellation must fail and be reconciled, never be reported locally as
-cancelled. The deterministic mock rejects cancellation for its potentially successful scenario
-and acknowledges it only for the terminal-decline scenario. A real adapter still requires
-provider webhooks or an operator reconciliation path for a process crash between remote session
-creation and recording its ID.
+cancelled. The Stripe adapter cancels the PaymentIntent and treats an already-cancelled intent as
+success; Stripe refuses to cancel a succeeded intent, and that refusal surfaces as a failure. It
+still needs Stripe webhooks or an operator reconciliation path for a process crash between remote
+session creation and recording its ID.
 
 Core enforces the hard deadline again when consuming `Payment.COMPLETED`. Under the reservation
 row lock it compares the payment's `paid_at` with `created_at + 10 minutes`. A late success changes
@@ -289,8 +289,8 @@ already closed; the CDC consumer then decides whether to confirm or compensate. 
 persisted as `FAILED`. Only a non-terminal `REQUIRES_ACTION` result performs another Core eligibility
 check. A Core rejection or outage leaves that payment `PENDING`: local `CANCELLED` would be unsafe
 until a provider adapter can prove that the remote session was cancelled and can no longer succeed.
-The current mock returns a terminal result from retrieval, so remote cancellation remains a blocker
-for a real provider rather than for this teaching flow.
+With Stripe, a PaymentIntent the customer never confirmed stays `REQUIRES_ACTION`, so these
+payments stay `PENDING` until the reservation-closure flow cancels the intent remotely.
 
 All backend replicas share the stable `omnibus-booking-payment-confirmation-v1` group. With the
 teaching topic's single partition, one pod processes a record and the others are failover consumers.
