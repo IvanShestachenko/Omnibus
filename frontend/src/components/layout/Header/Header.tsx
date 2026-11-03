@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { useCurrency, type CurrencyType } from '../../../context/CurrencyContext';
 import { Button } from '../../common';
-import logoImg from '../../../assets/logo_3.png';
+import { OmnibusLogo } from './OmnibusLogo';
 import './Header.css';
 
 export const Header: React.FC = () => {
@@ -99,7 +99,7 @@ export const Header: React.FC = () => {
       <header className={`header ${isHomepage ? 'header-transparent' : 'header-solid'} ${location.pathname.startsWith('/profile') ? 'header-static' : ''}`}>
         <div className="header-container">
           <Link to="/" className="header-logo">
-            <img src={logoImg} alt="Omnibus" className="logo-image" />
+            <OmnibusLogo />
           </Link>
 
           <div className="header-actions">

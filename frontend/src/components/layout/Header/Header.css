@@ -86,6 +86,98 @@
   display: block;
 }
 
+/* Inline SVG logo (OmnibusLogo.tsx). Same frame as the old PNG, so the same height applies. */
+.omnibus-logo {
+  aspect-ratio: 3268 / 1312;
+  overflow: visible;
+  fill: #F3F6FD;
+}
+
+.omnibus-logo-line,
+.omnibus-logo-word {
+  transform-box: fill-box;
+}
+
+/* Each line grows out of the O, right to left, the longest last. */
+.omnibus-logo-line {
+  transform-origin: right center;
+  animation: omnibus-line-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(120ms + var(--line) * 55ms);
+}
+
+.omnibus-logo-word {
+  animation: omnibus-word-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.header-logo:hover .omnibus-logo-line,
+.header-logo:focus-visible .omnibus-logo-line {
+  animation: omnibus-line-streak 620ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--line) * 28ms);
+}
+
+.header-logo:hover .omnibus-logo-word,
+.header-logo:focus-visible .omnibus-logo-word {
+  animation: omnibus-word-surge 620ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+@keyframes omnibus-line-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes omnibus-word-in {
+  from {
+    transform: translateX(-3%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes omnibus-line-streak {
+  0% {
+    opacity: 1;
+    transform: translateX(0) scaleX(1);
+  }
+  40% {
+    opacity: 0.55;
+    transform: translateX(-18%) scaleX(1.45);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scaleX(1);
+  }
+}
+
+@keyframes omnibus-word-surge {
+  0% {
+    transform: translateX(0);
+  }
+  40% {
+    transform: translateX(1.5%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omnibus-logo-line,
+  .omnibus-logo-word,
+  .header-logo:hover .omnibus-logo-line,
+  .header-logo:hover .omnibus-logo-word,
+  .header-logo:focus-visible .omnibus-logo-line,
+  .header-logo:focus-visible .omnibus-logo-word {
+    animation: none;
+  }
+}
+
 @media (max-width: 768px) {
   .header-container {
     padding: 0.5rem var(--space-md);
