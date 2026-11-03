@@ -1,37 +1,75 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  HERO_POSTER_AVIF_SRCSET,
+  HERO_POSTER_FALLBACK_SRC,
+  HERO_POSTER_HEIGHT,
+  HERO_POSTER_SIZES,
+  HERO_POSTER_WEBP_SRCSET,
+  HERO_POSTER_WIDTH,
+} from './heroPoster';
+
+/** One resolution of the four parallax layers, all the same width. */
+export interface ParallaxLayerSet {
+  width: number;
+  /** Closest foreground overlay, bus & road, bridge & fields, sky & mountains. */
+  layers: [string, string, string, string];
+}
 
 interface ParallaxBannerProps {
-  layer1Src: string; // Closest foreground overlay (leaves, grass, details)
-  layer2Src: string; // Mid-foreground (bus & road)
-  layer3Src: string; // Mid-background (bridge & fields)
-  layer4Src: string; // Furthest background (sky & mountains)
+  /** Ordered from smallest to largest width. */
+  layerSets: ParallaxLayerSet[];
   altText: string;
 }
 
+/** Textures sharper than 2x the CSS width cost decode time and GPU memory nobody can see. */
+const MAX_TEXTURE_DPR = 2;
+
+function pickLayerSet(layerSets: ParallaxLayerSet[], cssWidth: number): ParallaxLayerSet {
+  const needed = cssWidth * Math.min(window.devicePixelRatio || 1, MAX_TEXTURE_DPR);
+  return layerSets.find((set) => set.width >= needed) ?? layerSets[layerSets.length - 1];
+}
+
+function loadDecoded(src: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.decoding = 'async';
+  image.fetchPriority = 'low';
+  image.src = src;
+  // decode() works off the main thread, so the texture upload below does not also pay for it.
+  return image.decode().then(() => image);
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
+
+/**
+ * Hero banner. A responsive still frame paints first and stays for visitors who prefer reduced
+ * motion or have no WebGL. For everyone else the parallax canvas, which starts on exactly that
+ * frame, fades in over it once its layers are loaded at a resolution that suits the screen.
+ */
 export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
-  layer1Src,
-  layer2Src,
-  layer3Src,
-  layer4Src,
+  layerSets,
   altText,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [hasWebGL, setHasWebGL] = useState(true);
+  const posterRef = useRef<HTMLImageElement>(null);
+  const [animate] = useState(() => !prefersReducedMotion());
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
-    if (!canvas || !container) return;
+    const poster = posterRef.current;
+    if (!animate || !canvas || !container || !poster) return;
 
     let isMounted = true;
 
     // 1. Get WebGL context
     const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl') as WebGLRenderingContext | null;
     if (!gl) {
-      console.warn('WebGL not supported, falling back to static image');
-      setHasWebGL(false);
+      // The still frame underneath is already the complete picture.
       return;
     }
 
@@ -120,14 +158,12 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
     const vs = compileShader(vsSource, gl.VERTEX_SHADER);
     const fs = compileShader(fsSource, gl.FRAGMENT_SHADER);
     if (!vs || !fs) {
-      setHasWebGL(false);
       return;
     }
 
     // 4. Create WebGL Program
     const program = gl.createProgram();
     if (!program) {
-      setHasWebGL(false);
       return;
     }
     gl.attachShader(program, vs);
@@ -136,7 +172,6 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
 
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       console.error('Program linking error:', gl.getProgramInfoLog(program));
-      setHasWebGL(false);
       return;
     }
 
@@ -169,7 +204,6 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
     const uLayer4Loc = gl.getUniformLocation(program, 'uLayer4');
 
     // 6. Texture Loading helper
-    let texturesLoaded = 0;
     const initTexture = (
       imageElement: HTMLImageElement,
       textureUnit: number,
@@ -191,55 +225,38 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
 
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imageElement);
       gl.uniform1i(uniformLoc, textureUnit);
-
-      texturesLoaded++;
     };
 
-    const img1 = new Image();
-    const img2 = new Image();
-    const img3 = new Image();
-    const img4 = new Image();
-
-    const checkStartLoop = () => {
+    const startWithLayers = (images: HTMLImageElement[]) => {
       if (!isMounted) return;
-      if (texturesLoaded === 4) {
-        resizeCanvas(); // Trigger canvas size and aspect ratio update with loaded dimensions
-        startLoop();
-        // Trigger a series of delayed fit corrections to catch scrollbar shifts or layout adjustments
-        setTimeout(() => {
-          if (isMounted) resizeCanvas();
-        }, 50);
-        setTimeout(() => {
-          if (isMounted) resizeCanvas();
-        }, 300);
-      }
+      const uniforms = [uLayer1Loc, uLayer2Loc, uLayer3Loc, uLayer4Loc];
+      images.forEach((image, unit) => initTexture(image, unit, uniforms[unit]));
+      resizeCanvas(); // Trigger canvas size and aspect ratio update with loaded dimensions
+      startLoop();
+      // Trigger a series of delayed fit corrections to catch scrollbar shifts or layout adjustments
+      setTimeout(() => {
+        if (isMounted) resizeCanvas();
+      }, 50);
+      setTimeout(() => {
+        if (isMounted) resizeCanvas();
+      }, 300);
     };
 
-    img1.onload = () => {
+    // The layers wait for the still frame, so they never compete with it for bandwidth.
+    const loadLayers = () => {
       if (!isMounted) return;
-      initTexture(img1, 0, uLayer1Loc);
-      checkStartLoop();
+      const { layers } = pickLayerSet(layerSets, container.clientWidth);
+      Promise.all(layers.map(loadDecoded))
+        .then(startWithLayers)
+        .catch(() => {
+          // Keep the still frame; a missing layer would leave a hole in the scene.
+        });
     };
-    img2.onload = () => {
-      if (!isMounted) return;
-      initTexture(img2, 1, uLayer2Loc);
-      checkStartLoop();
-    };
-    img3.onload = () => {
-      if (!isMounted) return;
-      initTexture(img3, 2, uLayer3Loc);
-      checkStartLoop();
-    };
-    img4.onload = () => {
-      if (!isMounted) return;
-      initTexture(img4, 3, uLayer4Loc);
-      checkStartLoop();
-    };
-
-    img1.src = layer1Src;
-    img2.src = layer2Src;
-    img3.src = layer3Src;
-    img4.src = layer4Src;
+    if (poster.complete) {
+      loadLayers();
+    } else {
+      poster.addEventListener('load', loadLayers, { once: true });
+    }
 
     // Handle container resizing to preserve widescreen dimensions without stretching
     const resizeCanvas = () => {
@@ -254,10 +271,8 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
       canvas.height = height * dpr;
       gl.viewport(0, 0, width * dpr, height * dpr);
 
-      // Object-fit: cover calculation
-      const imgW = img4.naturalWidth || 3608;
-      const imgH = img4.naturalHeight || 1184;
-      const imgAspect = imgW / imgH;
+      // Object-fit: cover calculation, the same crop the still frame gets from CSS
+      const imgAspect = HERO_POSTER_WIDTH / HERO_POSTER_HEIGHT;
       const canvasAspect = width / height;
 
       let scaleX = 1.0;
@@ -352,6 +367,7 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
     // Cleanup resources on unmount
     return () => {
       isMounted = false;
+      poster.removeEventListener('load', loadLayers);
       window.removeEventListener('resize', handleResize);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       cancelAnimationFrame(animationFrameId);
@@ -361,11 +377,7 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     };
-  }, [layer1Src, layer2Src, layer3Src, layer4Src]);
-
-  if (!hasWebGL) {
-    return <img src={layer4Src} alt={altText} className="hero-banner-image" />;
-  }
+  }, [animate, layerSets]);
 
   return (
     <div
@@ -373,40 +385,43 @@ export const ParallaxBanner: React.FC<ParallaxBannerProps> = ({
       className="hero-banner-parallax-container"
       style={{ position: 'relative', width: '100%', overflow: 'hidden' }}
     >
-      {/* 
-        This transparent image tag acts as a 'layout placeholder'.
-        It stretches naturally to 100% width and calculates its own height automatically 
-        based on the original image aspect ratio. 
+      {/*
+        The still frame sizes the banner (width and height reserve its box before it loads)
+        and is the largest contentful paint, so it is fetched at high priority.
       */}
-      <img
-        src={layer4Src}
-        alt={altText}
-        className="hero-banner-image"
-        style={{
-          width: '100%',
-          height: 'auto',
-          display: 'block',
-          opacity: 0,
-          pointerEvents: 'none'
-        }}
-      />
+      <picture>
+        <source type="image/avif" srcSet={HERO_POSTER_AVIF_SRCSET} sizes={HERO_POSTER_SIZES} />
+        <img
+          ref={posterRef}
+          src={HERO_POSTER_FALLBACK_SRC}
+          srcSet={HERO_POSTER_WEBP_SRCSET}
+          sizes={HERO_POSTER_SIZES}
+          width={HERO_POSTER_WIDTH}
+          height={HERO_POSTER_HEIGHT}
+          alt={altText}
+          className="hero-banner-image"
+          fetchPriority="high"
+        />
+      </picture>
 
-      {/* 
-        The WebGL canvas overlays absolutely on top of the transparent image space, 
-        matching its dimensions pixel-for-pixel with perfect quality. 
+      {/*
+        The WebGL canvas overlays the still frame absolutely, matching its box pixel for pixel.
       */}
-      <canvas
-        ref={canvasRef}
-        className={`hero-banner-parallax-canvas ${isLoaded ? 'loaded' : ''}`}
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '100%',
-          display: 'block'
-        }}
-      />
+      {animate && (
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className={`hero-banner-parallax-canvas ${isLoaded ? 'loaded' : ''}`}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: '100%',
+            display: 'block'
+          }}
+        />
+      )}
     </div>
   );
 };

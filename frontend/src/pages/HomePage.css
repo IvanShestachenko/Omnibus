@@ -63,7 +63,8 @@
 .hero-banner-parallax-canvas {
   filter: brightness(0.94);
   opacity: 0;
-  transition: opacity 2s ease-in-out;
+  /* Short: the canvas starts on the same frame as the still image underneath. */
+  transition: opacity 0.6s ease-in-out;
 }
 
 .hero-banner-parallax-canvas.loaded {
@@ -273,6 +274,12 @@
     /* Highly responsive horizontal rectangular aspect ratio to show the full bus and bridge journey scene */
     min-height: 200px;
     /* Low enough to guarantee a gorgeous widescreen rectangle on all devices */
+  }
+
+  /* The banner is taller than the image here; crop it the way the canvas does. */
+  .hero-banner-parallax-container .hero-banner-image {
+    height: 100%;
+    object-fit: cover;
   }
 
   .hero-text-overlay {
