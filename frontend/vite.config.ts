@@ -1,5 +1,16 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { heroPreloadScript } from './src/components/common/ParallaxBanner/heroPoster'
+
+// Starts the hero still frame downloading while the JavaScript is still loading. See heroPoster.ts.
+function preloadHeroPoster(): Plugin {
+  return {
+    name: 'omnibus-preload-hero-poster',
+    transformIndexHtml() {
+      return [{ tag: 'script', children: heroPreloadScript(), injectTo: 'head' }]
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -15,7 +26,7 @@ export default defineConfig(({ mode }) => {
   const usePolling = (process.env.VITE_USE_POLLING || env.VITE_USE_POLLING) === 'true'
 
   return {
-    plugins: [react()],
+    plugins: [react(), preloadHeroPoster()],
     server: usePolling ? { watch: { usePolling: true, interval: 300 } } : {},
   }
 })

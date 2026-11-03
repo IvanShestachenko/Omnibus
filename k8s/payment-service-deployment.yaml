@@ -54,6 +54,21 @@ spec:
                 secretKeyRef:
                   name: omnibus-internal-auth-secret
                   key: token
+            # Optional so the pod starts without Stripe. Create it out of band:
+            #   kubectl create secret generic omnibus-stripe-secret -n omnibus \
+            #     --from-literal=secret-key=sk_test_... --from-literal=publishable-key=pk_test_...
+            - name: STRIPE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: omnibus-stripe-secret
+                  key: secret-key
+                  optional: true
+            - name: STRIPE_PUBLISHABLE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: omnibus-stripe-secret
+                  key: publishable-key
+                  optional: true
           volumeMounts:
             - name: jwt-public-key
               mountPath: /etc/omnibus/jwt

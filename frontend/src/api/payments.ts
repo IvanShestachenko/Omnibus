@@ -1,12 +1,12 @@
 import api from './client';
 
-export const MOCK_PAYMENT_METHODS = {
-  success: 'pm_mock_success',
-  decline: 'pm_mock_decline',
-  timeout: 'pm_mock_timeout',
-} as const;
-
-export type MockPaymentScenario = keyof typeof MOCK_PAYMENT_METHODS;
+/**
+ * Whether this deployment takes online payments. `publishableKey` is Stripe's public key: it only
+ * identifies the account to Stripe.js and grants no access on its own.
+ */
+export type PaymentConfig =
+  | { enabled: false; provider: null; publishableKey: null }
+  | { enabled: true; provider: 'stripe'; publishableKey: string };
 
 export type PaymentStatus =
   | 'PENDING'
@@ -26,6 +26,8 @@ export interface PaymentResponse {
   nextAction: PaymentNextAction;
   createdAt: string;
   paidAt: string | null;
+  /** Present while the provider waits for the customer to confirm the payment in the browser. */
+  clientSecret: string | null;
 }
 
 export interface PaymentApiError {
@@ -36,6 +38,13 @@ export interface PaymentApiError {
 const DEFAULT_PAYMENT_TIMEOUT_MS = 10_000;
 
 export const paymentsApi = {
+  config: async (): Promise<PaymentConfig> => {
+    const response = await api.get<PaymentConfig>('/payments/config', {
+      timeout: DEFAULT_PAYMENT_TIMEOUT_MS,
+    });
+    return response.data;
+  },
+
   initiate: async (
     reservationId: number,
     paymentMethodId: string,

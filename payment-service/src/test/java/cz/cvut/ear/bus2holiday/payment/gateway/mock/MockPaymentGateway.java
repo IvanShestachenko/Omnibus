@@ -1,5 +1,6 @@
 package cz.cvut.ear.bus2holiday.payment.gateway.mock;
 
+import cz.cvut.ear.bus2holiday.payment.gateway.GatewayClientConfiguration;
 import cz.cvut.ear.bus2holiday.payment.gateway.GatewayPaymentResult;
 import cz.cvut.ear.bus2holiday.payment.gateway.GatewayPaymentSession;
 import cz.cvut.ear.bus2holiday.payment.gateway.GatewayPaymentState;
@@ -7,21 +8,15 @@ import cz.cvut.ear.bus2holiday.payment.gateway.GatewayRefundResult;
 import cz.cvut.ear.bus2holiday.payment.gateway.PaymentGateway;
 import cz.cvut.ear.bus2holiday.payment.gateway.PaymentGatewayException;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
-
 import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Stateless teaching adapter. The scenario is encoded in a server-created transaction ID so a
- * retry or another pod observes the same result without sharing process memory.
+ * Deterministic provider double for tests. The scenario is encoded in the transaction ID it
+ * creates, so a retry observes the same result without the double keeping any state. It lives in
+ * test sources only: no deployment can select it.
  */
-@Component
-@ConditionalOnProperty(
-        name = "payment.gateway.provider",
-        havingValue = "mock",
-        matchIfMissing = true)
 public class MockPaymentGateway implements PaymentGateway {
 
     public static final String SUCCESS_METHOD = "pm_mock_success";
@@ -33,6 +28,16 @@ public class MockPaymentGateway implements PaymentGateway {
     private static final String TIMEOUT_PREFIX = "mock_pi_timeout_";
     private static final String REFUND_PREFIX = "mock_re_";
     private static final long TIMEOUT_DELAY_MILLIS = 1_500L;
+
+    @Override
+    public Optional<GatewayClientConfiguration> clientConfiguration() {
+        return Optional.of(new GatewayClientConfiguration("mock", "pk_test_mock"));
+    }
+
+    @Override
+    public Optional<String> clientSecret(String externalTransactionId) {
+        return Optional.of(externalTransactionId + "_secret");
+    }
 
     @Override
     public GatewayPaymentSession openSession(

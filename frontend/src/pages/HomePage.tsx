@@ -3,14 +3,36 @@ import { SearchPanel } from '../components/common/SearchPanel';
 import { useCurrency } from '../context/CurrencyContext';
 import { useAuth } from '../context/AuthContext';
 import { routesApi, type TripInfo } from '../api/routes';
+import layer1Img1280 from '../assets/layer_1_cut-1280.webp';
+import layer2Img1280 from '../assets/layer_2_cut-1280.webp';
+import layer3Img1280 from '../assets/layer_3_cut-1280.webp';
+import layer4Img1280 from '../assets/layer_4_cut-1280.webp';
+import layer1Img1920 from '../assets/layer_1_cut-1920.webp';
+import layer2Img1920 from '../assets/layer_2_cut-1920.webp';
+import layer3Img1920 from '../assets/layer_3_cut-1920.webp';
+import layer4Img1920 from '../assets/layer_4_cut-1920.webp';
+import layer1Img2560 from '../assets/layer_1_cut-2560.webp';
+import layer2Img2560 from '../assets/layer_2_cut-2560.webp';
+import layer3Img2560 from '../assets/layer_3_cut-2560.webp';
+import layer4Img2560 from '../assets/layer_4_cut-2560.webp';
 import layer1Img from '../assets/layer_1_cut.webp';
 import layer2Img from '../assets/layer_2_cut.webp';
 import layer3Img from '../assets/layer_3_cut.webp';
 import layer4Img from '../assets/layer_4_cut.webp';
-import fleetVideo from '../assets/2020_Setra_S515_HD_Walkaround.mp4';
-import videoPoster from '../assets/video_poster.webp';
-import { ParallaxBanner } from '../components/common/ParallaxBanner/ParallaxBanner';
+import {
+  ParallaxBanner,
+  type ParallaxLayerSet,
+} from '../components/common/ParallaxBanner/ParallaxBanner';
+import { CoachDeckPlan } from '../components/common/CoachDeckPlan/CoachDeckPlan';
 import './HomePage.css';
+
+// The banner picks the smallest set that covers its width at up to 2x density.
+const heroLayerSets: ParallaxLayerSet[] = [
+  { width: 1280, layers: [layer1Img1280, layer2Img1280, layer3Img1280, layer4Img1280] },
+  { width: 1920, layers: [layer1Img1920, layer2Img1920, layer3Img1920, layer4Img1920] },
+  { width: 2560, layers: [layer1Img2560, layer2Img2560, layer3Img2560, layer4Img2560] },
+  { width: 3608, layers: [layer1Img, layer2Img, layer3Img, layer4Img] },
+];
 
 const backupTrips: TripInfo[] = [
   { from: 'Prague', to: 'Brno', price: 8.36, fromCountry: 'Czech Republic', toCountry: 'Czech Republic' },
@@ -21,27 +43,8 @@ const backupTrips: TripInfo[] = [
 
 export const HomePage: React.FC = () => {
   const { user } = useAuth();
-  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
-  const [videoSrc, setVideoSrc] = useState<string>('');
   const { formatPrice } = useCurrency();
   const [popularTrips, setPopularTrips] = useState<TripInfo[]>(backupTrips);
-  const videoRef = React.useRef<HTMLVideoElement>(null);
-
-  const handleVideoClick = () => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (!videoSrc) {
-      setVideoSrc(fleetVideo);
-      video.src = fleetVideo;
-      video.load();
-      void video.play().catch(() => setIsVideoPlaying(false));
-    } else if (video.paused) {
-      void video.play().catch(() => setIsVideoPlaying(false));
-    } else {
-      video.pause();
-    }
-  };
 
   useEffect(() => {
     const fetchPopularTrips = async () => {
@@ -79,11 +82,8 @@ export const HomePage: React.FC = () => {
         <div className="hero-content">
           <div className="hero-banner-container">
             <ParallaxBanner
-              layer1Src={layer1Img}
-              layer2Src={layer2Img}
-              layer3Src={layer3Img}
-              layer4Src={layer4Img}
-              altText="Omnibus Widescreen Journey"
+              layerSets={heroLayerSets}
+              altText="Illustration of an Omnibus coach on a motorway at sunset, with a city skyline behind it"
             />
             <div className="hero-text-overlay">
               <h1 className="hero-title">Travel by bus all across Europe</h1>
@@ -275,7 +275,7 @@ export const HomePage: React.FC = () => {
       </section>
 
 
-      {/* Video Section */}
+      {/* Fleet Section */}
       <section className="fleet-section">
         <div className="fleet-container">
           <div className="fleet-header">
@@ -284,30 +284,17 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="fleet-content-grid">
-            <div className="fleet-video-column">
-              <div className="fleet-video-glow" />
-              <div className="fleet-video-wrapper">
-                <video
-                  ref={videoRef}
-                  src={videoSrc || undefined}
-                  poster={videoPoster}
-                  preload="none"
-                  controls
-                  onPlay={() => setIsVideoPlaying(true)}
-                  onPause={() => setIsVideoPlaying(false)}
-                  onEnded={() => setIsVideoPlaying(false)}
-                  className="fleet-video"
-                />
-                <div 
-                  className="fleet-video-click-overlay" 
-                  onClick={handleVideoClick}
-                >
-                  <div className={`fleet-video-title ${isVideoPlaying ? 'fade-out' : ''}`}>
-                    2020 Setra S515 HD Walkaround
-                  </div>
-                </div>
+            <figure className="fleet-plan-column">
+              <div className="fleet-plan-card">
+                <CoachDeckPlan />
               </div>
-            </div>
+              <figcaption className="fleet-plan-facts">
+                <span><strong>53</strong> seats</span>
+                <span><strong>2+2</strong> layout</span>
+                <span>Panoramic front row</span>
+                <span>WC on board</span>
+              </figcaption>
+            </figure>
 
             <div className="fleet-text-column">
               <h3>Setra S515 HD: The Comfort Standard</h3>

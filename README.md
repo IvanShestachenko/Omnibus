@@ -406,18 +406,30 @@ rollout procedure, backup, rollback, and key rotation.
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` | `/api/payments/config` | Whether payment is available, and the provider's publishable key |
 | `POST` | `/api/payments` | Create or idempotently reuse a provider session |
 | `POST` | `/api/payments/confirm` | Read and persist the terminal provider result |
 
-The bundled provider is a deterministic mock. Use `pm_mock_success`, `pm_mock_decline`, or
-`pm_mock_timeout` as `paymentMethodId`; no card data or real money is involved. The timeout method
-delays the first response so the UI can lose the response and retry the same initiation safely.
+The provider is chosen with `PAYMENT_GATEWAY_PROVIDER`:
+
+- `none` (default): no provider. `GET /api/payments/config` answers `{"enabled": false}`, the payment
+  step says online payment is not set up, and `POST /api/payments` is refused with
+  `503 PAYMENT_NOT_CONFIGURED` before anything is stored.
+- `stripe`: needs `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` (both test or both live; the
+  service refuses to start otherwise). The browser collects the card with Stripe's Payment Element
+  and sends only the PaymentMethod ID (`pm_...`). Payment Service creates an unconfirmed
+  PaymentIntent and returns its client secret, the browser confirms it (3-D Secure happens here),
+  and `/confirm` reads the outcome from Stripe. Card data never reaches Omnibus. Optional:
+  `STRIPE_API_VERSION` (default `2025-03-31.basil`), `STRIPE_CONNECT_TIMEOUT`, `STRIPE_READ_TIMEOUT`.
+
+The deterministic mock provider used by the Payment Service tests lives in test sources only; no
+deployment can select it.
 
 ```bash
 curl -X POST http://localhost:8080/api/payments \
   -H 'Authorization: Bearer <passenger-jwt>' \
   -H 'Content-Type: application/json' \
-  -d '{"reservationId": 42, "paymentMethodId": "pm_mock_success"}'
+  -d '{"reservationId": 42, "paymentMethodId": "pm_1Q..."}'
 
 curl -X POST http://localhost:8080/api/payments/confirm \
   -H 'Authorization: Bearer <passenger-jwt>' \
@@ -493,7 +505,8 @@ Spring Cloud API Gateway, with a React SPA, PostgreSQL, Redis, RS256 authenticat
 bounded in-memory Gateway rate-limit state, and manifests for a single-node k3s deployment. The
 diagram is the target architecture; the Trip Search → Caffeine → Debezium/Kafka and distributed
 reservation-timeout vertical slices are executable in Compose and k3s. The Payment vertical slice
-is also connected end to end through the Gateway, mock provider, CDC settlement, and refund outbox.
+is also connected end to end through the Gateway, the provider port (Stripe, or none), CDC
+settlement, and refund outbox.
 
 Already implemented:
 
@@ -523,7 +536,7 @@ Already implemented:
   backend, PostgreSQL, ingress, health probes, Secrets, and non-root security contexts.
 - **Routed two-phase Payment Service:** The isolated Payment Service remains an internal ClusterIP,
   but the Gateway routes authenticated `/api/payments/**` requests to it before the broad Core
-  route. It uses its own Flyway-managed schema and a deterministic mock provider. Confirmation
+  route. It uses its own Flyway-managed schema and a Stripe adapter, switched off by default. Confirmation
   records a terminal result from an existing provider session before consulting the current
   reservation state, so a late successful charge still enters the CDC compensation flow.
 - **Asynchronous payment completion:** Debezium routes completed Payment Service rows to a
@@ -615,8 +628,10 @@ so the message cannot disagree with the data.
 ### Strategy
 
 [`PaymentGateway`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/gateway/PaymentGateway.java)
-with [`MockPaymentGateway`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/gateway/mock/MockPaymentGateway.java);
-selected by `PAYMENT_GATEWAY_PROVIDER`.
+with [`StripePaymentGateway`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/gateway/stripe/StripePaymentGateway.java)
+and [`UnconfiguredPaymentGateway`](payment-service/src/main/java/cz/cvut/ear/bus2holiday/payment/gateway/UnconfiguredPaymentGateway.java);
+selected by `PAYMENT_GATEWAY_PROVIDER`. The tests substitute a deterministic
+[`MockPaymentGateway`](payment-service/src/test/java/cz/cvut/ear/bus2holiday/payment/gateway/mock/MockPaymentGateway.java).
 
 The provider is an external dependency that must be swappable without touching payment logic, and
 must be substitutable in tests and demos. `PaymentApplicationService` depends on the interface only.

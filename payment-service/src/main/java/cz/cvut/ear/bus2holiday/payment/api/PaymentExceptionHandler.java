@@ -76,6 +76,10 @@ public class PaymentExceptionHandler {
                     new ErrorDescriptor(
                             HttpStatus.GATEWAY_TIMEOUT,
                             "Core Backend request timed out");
+            case PAYMENT_NOT_CONFIGURED ->
+                    new ErrorDescriptor(
+                            HttpStatus.SERVICE_UNAVAILABLE,
+                            "Online payment is not set up for this deployment");
         };
     }
 

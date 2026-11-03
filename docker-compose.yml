@@ -73,7 +73,10 @@ services:
       JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
       INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:?Set INTERNAL_SYSTEM_TOKEN to at least 32 random characters}
       CORE_BACKEND_URI: http://app:8080
-      PAYMENT_GATEWAY_PROVIDER: mock
+      # "none" refuses payments with PAYMENT_NOT_CONFIGURED; "stripe" needs both keys in .env.
+      PAYMENT_GATEWAY_PROVIDER: ${PAYMENT_GATEWAY_PROVIDER:-none}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PAYMENT_REFUND_COMMANDS_ENABLED: "true"
       PAYMENT_REFUND_COMMANDS_TOPIC: omnibus.payment-refund-commands

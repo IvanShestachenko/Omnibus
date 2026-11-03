@@ -155,7 +155,9 @@ services:
       JWT_PUBLIC_KEY: file:/run/secrets/jwt/public.pem
       INTERNAL_SYSTEM_TOKEN: ${INTERNAL_SYSTEM_TOKEN:-dev-internal-token-32-chars-long-minimum}
       CORE_BACKEND_URI: http://app:8080
-      PAYMENT_GATEWAY_PROVIDER: mock
+      PAYMENT_GATEWAY_PROVIDER: ${PAYMENT_GATEWAY_PROVIDER:-none}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
       PAYMENT_REFUND_COMMANDS_ENABLED: "false"
       PAYMENT_RESERVATIONS_ENABLED: "false"
     volumes:
