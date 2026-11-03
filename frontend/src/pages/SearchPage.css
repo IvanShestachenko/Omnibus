@@ -355,33 +355,10 @@
   border-top: 1px solid var(--border-default);
 }
 
-/* Fleet feature icons */
-.trip-fleet-icons {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.fleet-icon-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-  transition: all var(--transition-fast);
-}
-
-.fleet-icon-wrapper:hover {
-  background: var(--primary-light);
-  color: var(--primary);
-  transform: translateY(-1px);
-}
-
 .trip-footer-actions {
+  flex: 1;
   display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: var(--space-md);
 }
@@ -603,12 +580,6 @@
     align-items: center !important;
     gap: var(--space-sm) !important;
     padding-top: var(--space-sm) !important;
-  }
-
-  .trip-fleet-icons {
-    grid-column: 1 !important;
-    grid-row: 1 !important;
-    justify-content: flex-start !important;
   }
 
   .desktop-price {
